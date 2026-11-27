@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scramble Organizer</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --card: #ffffff;
+    --text: #1d2330;
+    --muted: #667085;
+    --line: #e3e6eb;
+    --accent: #2563eb;
+    --accent-dark: #1d4ed8;
+    --ok-bg: #ecfdf3;
+    --ok-text: #067647;
+    --err-bg: #fef3f2;
+    --err-text: #b42318;
+    --warn-bg: #fffaeb;
+    --warn-text: #b54708;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111318;
+      --card: #1a1d24;
+      --text: #e7e9ee;
+      --muted: #9aa3b2;
+      --line: #2c313b;
+      --accent: #4f8cff;
+      --accent-dark: #3b78ee;
+      --ok-bg: #0f2a1d;
+      --ok-text: #6ce0a3;
+      --err-bg: #2d1514;
+      --err-text: #ff9a90;
+      --warn-bg: #2b2210;
+      --warn-text: #f5c26b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", "Leelawadee UI", Tahoma, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+  }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 20px 64px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 28px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 24px;
+    margin-bottom: 20px;
+  }
+  label { display: block; font-weight: 600; margin-bottom: 6px; }
+  .hint { color: var(--muted); font-size: 13px; font-weight: 400; }
+  .field { margin-bottom: 20px; }
+  input[type=text], input[type=password] {
+    width: 100%;
+    padding: 10px 12px;
+    font: inherit;
+    color: var(--text);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .drop {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 28px 16px;
+    border: 2px dashed var(--line);
+    border-radius: 10px;
+    text-align: center;
+    cursor: pointer;
+    color: var(--muted);
+    transition: border-color .15s, background .15s;
+  }
+  .drop:hover, .drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  .drop strong { color: var(--text); }
+  .drop.has-file strong { color: var(--accent); }
+  #zip { display: none; }
+  .pw.attention input { border-color: var(--warn-text); }
+  button {
+    font: inherit;
+    font-weight: 600;
+    border: 0;
+    border-radius: 8px;
+    padding: 11px 20px;
+    cursor: pointer;
+  }
+  .primary { background: var(--accent); color: #fff; width: 100%; }
+  .primary:hover { background: var(--accent-dark); }
+  .primary:disabled { opacity: .6; cursor: progress; }
+  .button {
+    display: inline-block;
+    font-weight: 600;
+    border-radius: 8px;
+    padding: 10px 18px;
+    text-decoration: none;
+    background: var(--accent);
+    color: #fff;
+    white-space: nowrap;
+  }
+  .button:hover { background: var(--accent-dark); }
+  .msg { border-radius: 10px; padding: 12px 14px; margin-bottom: 20px; }
+  .msg.err { background: var(--err-bg); color: var(--err-text); }
+  .msg.warn { background: var(--warn-bg); color: var(--warn-text); }
+  .msg ul { margin: 6px 0 0; padding-left: 20px; }
+  .done-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+  .done-head h2 { margin: 0; font-size: 19px; }
+  .badge { display: inline-block; background: var(--ok-bg); color: var(--ok-text); border-radius: 999px; padding: 2px 10px; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 20px 0; }
+  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .path { color: var(--muted); font-size: 13px; word-break: break-all; }
+  h3 { font-size: 15px; margin: 22px 0 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  td.num { font-variant-numeric: tabular-nums; color: var(--muted); width: 3em; }
+  td.sets { color: var(--muted); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Scramble Organizer</h1>
+  <p class="sub">จัดไฟล์ Computer Display PDF จาก TNoodle ลงโฟลเดอร์ตามตารางการแข่งขัน พร้อมรหัสเรียงตามลำดับ แล้วดาวน์โหลดเป็นไฟล์ zip</p>
+
+  <form id="form" class="card" autocomplete="off">
+    <div class="field">
+      <label for="competitionId">Competition ID <span class="hint">เช่น PinklaoCubingMaster2026</span></label>
+      <input type="text" id="competitionId" name="competitionId" required spellcheck="false">
+    </div>
+
+    <div class="field">
+      <label>ไฟล์ scramble zip</label>
+      <label class="drop" id="drop" for="zip">
+        <strong id="fileName">ลากไฟล์ .zip มาวาง หรือคลิกเพื่อเลือก</strong>
+        <span class="hint" id="fileHint">ไฟล์ zip ที่ได้จาก TNoodle</span>
+      </label>
+      <input type="file" id="zip" name="zip" accept=".zip,application/zip">
+    </div>
+
+    <div class="field pw" id="pwField">
+      <label for="password">รหัสผ่าน zip <span class="hint">ใส่เฉพาะเมื่อไฟล์ zip มีรหัสผ่าน</span></label>
+      <input type="password" id="password" name="password">
+    </div>
+
+    <div class="msg err" id="error" hidden></div>
+
+    <button type="submit" class="primary" id="submit">เริ่มจัดไฟล์</button>
+  </form>
+
+  <section class="card" id="result" hidden>
+    <div class="done-head">
+      <div>
+        <span class="badge">เสร็จแล้ว</span>
+        <h2 id="compName"></h2>
+      </div>
+      <a class="button" id="download" download>ดาวน์โหลดอีกครั้ง</a>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><b id="statEvents"></b><span>รายการ</span></div>
+      <div class="stat"><b id="statSets"></b><span>ไฟล์ PDF</span></div>
+      <div class="stat"><b id="statDays"></b><span>วัน</span></div>
+    </div>
+
+    <div class="msg warn" id="warnings" hidden></div>
+
+    <p class="path">ดาวน์โหลดไฟล์ <b id="fileName2"></b> แล้ว ข้างในมีโฟลเดอร์ของแต่ละรายการและไฟล์ sortedPasscode.txt<br>ถ้าดาวน์โหลดไม่เริ่ม ให้กดปุ่ม "ดาวน์โหลดอีกครั้ง"</p>
+
+    <div id="schedule"></div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const form = $("form");
+const zipInput = $("zip");
+const drop = $("drop");
+
+function showFile() {
+  const file = zipInput.files[0];
+  drop.classList.toggle("has-file", !!file);
+  $("fileName").textContent = file ? file.name : "ลากไฟล์ .zip มาวาง หรือคลิกเพื่อเลือก";
+  $("fileHint").textContent = file ? (file.size / 1048576).toFixed(1) + " MB · คลิกเพื่อเปลี่ยนไฟล์" : "ไฟล์ zip ที่ได้จาก TNoodle";
+}
+zipInput.addEventListener("change", showFile);
+
+["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => {
+  e.preventDefault();
+  drop.classList.add("over");
+}));
+["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => {
+  e.preventDefault();
+  drop.classList.remove("over");
+}));
+drop.addEventListener("drop", (e) => {
+  if (e.dataTransfer.files.length) {
+    zipInput.files = e.dataTransfer.files;
+    showFile();
+  }
+});
+
+function showError(text) {
+  $("error").textContent = text;
+  $("error").hidden = !text;
+}
+
+form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  showError("");
+  if (!zipInput.files[0]) {
+    showError("กรุณาแนบไฟล์ zip ของ scramble");
+    return;
+  }
+
+  const button = $("submit");
+  button.disabled = true;
+  button.textContent = "กำลังจัดไฟล์…";
+  $("result").hidden = true;
+
+  try {
+    const res = await fetch("/api/organize", { method: "POST", body: new FormData(form) });
+    const data = await res.json();
+    $("pwField").classList.toggle("attention", !!data.needPassword);
+    if (data.error) {
+      showError(data.error);
+      if (data.needPassword) $("password").focus();
+      return;
+    }
+    renderResult(data);
+    $("download").click();
+  } catch (err) {
+    showError("ติดต่อโปรแกรมไม่ได้ ตรวจสอบว่าหน้าต่างโปรแกรมยังเปิดอยู่ (" + err.message + ")");
+  } finally {
+    button.disabled = false;
+    button.textContent = "เริ่มจัดไฟล์";
+  }
+});
+
+function renderResult(data) {
+  const r = data.result;
+  const events = r.events || [];
+  const dates = [...new Set(events.map((e) => e.date))];
+
+  $("compName").textContent = r.competitionName;
+  $("statEvents").textContent = events.length;
+  $("statSets").textContent = events.reduce((n, e) => n + (e.sets || []).length, 0);
+  $("statDays").textContent = dates.length;
+  $("fileName2").textContent = data.fileName;
+  $("download").href = data.downloadUrl;
+
+  const warnings = r.warnings || [];
+  $("warnings").hidden = !warnings.length;
+  $("warnings").replaceChildren();
+  if (warnings.length) {
+    $("warnings").append("คำเตือน:");
+    const ul = document.createElement("ul");
+    warnings.forEach((w) => ul.append(Object.assign(document.createElement("li"), { textContent: w })));
+    $("warnings").append(ul);
+  }
+
+  const schedule = $("schedule");
+  schedule.replaceChildren();
+  for (const date of dates) {
+    schedule.append(Object.assign(document.createElement("h3"), { textContent: date }));
+    const table = document.createElement("table");
+    table.innerHTML = "<thead><tr><th>#</th><th>โฟลเดอร์</th><th>ห้อง</th><th>ชุด</th></tr></thead>";
+    const body = document.createElement("tbody");
+    for (const e of events.filter((e) => e.date === date)) {
+      const tr = document.createElement("tr");
+      const sets = (e.sets || []).map((s) => s.replace(/^.* Scramble Set /, "")).join(", ");
+      [[e.order, "num"], [e.folder.replace(/^\d+_/, ""), ""], [e.room, ""], [sets, "sets"]].forEach(([text, cls]) => {
+        tr.append(Object.assign(document.createElement("td"), { textContent: text, className: cls }));
+      });
+      body.append(tr);
+    }
+    table.append(body);
+    schedule.append(table);
+  }
+
+  $("result").hidden = false;
+  $("result").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+</script>
+</body>
+</html>

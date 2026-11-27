@@ -3,6 +3,7 @@ package organizer
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -19,90 +20,113 @@ import (
 )
 
 const (
-	wcifURL       = "https://www.worldcubeassociation.org/api/v0/competitions/%s/wcif/public"
-	dateLayout    = "2006-01-02"
-	outputDirName = "scramble"
-	passcodeOut   = "sortedPasscode.txt"
+	wcifURL     = "https://www.worldcubeassociation.org/api/v0/competitions/%s/wcif/public"
+	dateLayout  = "2006-01-02"
+	passcodeOut = "sortedPasscode.txt"
 )
 
-type Org struct{}
+var (
+	// ErrPasswordRequired means the scramble zip is encrypted and no password was given.
+	ErrPasswordRequired = errors.New("the scramble zip is password-protected")
+	// ErrWrongPassword means the scramble zip could not be decrypted with the given password.
+	ErrWrongPassword = errors.New("wrong password for the scramble zip")
+	// ErrCompetitionNotFound means the WCA has no competition with the given id.
+	ErrCompetitionNotFound = errors.New("competition not found on the WCA website")
+	// ErrZipMismatch means the zip lacks the files TNoodle makes for this competition.
+	ErrZipMismatch = errors.New("the zip does not belong to this competition")
+)
 
-func NewOrganizer() *Org {
-	return &Org{}
+// Options describes one organizing run.
+type Options struct {
+	CompetitionID string // WCA competition id, e.g. "PinklaoCubingMaster2026"
+	ZipPath       string // TNoodle scramble zip
+	Password      string // only needed when the zip is encrypted
+	OutDir        string // folder that receives the sorted PDFs and sortedPasscode.txt
 }
 
-// OrganizScramble asks for a WCA competition id, unpacks "<competition name>.zip"
-// (found next to the executable) and sorts its computer-display PDFs into
-// scramble/<venue>/<room>/<date>/<order>_<event>_r<round>, writing the passcodes
-// in schedule order to scramble/sortedPasscode.txt.
-func (o *Org) OrganizScramble() error {
-	stdin := bufio.NewScanner(os.Stdin)
+// Result summarises what Run produced.
+type Result struct {
+	CompetitionName string        `json:"competitionName"`
+	OutDir          string        `json:"outDir"`
+	PasscodeFile    string        `json:"passcodeFile"`
+	Events          []EventResult `json:"events"`
+	Warnings        []string      `json:"warnings"`
+}
 
-	competitionID := prompt(stdin, "Enter competition id: ")
-	competition, err := getWCIF(competitionID)
+// EventResult is one scheduled event folder.
+type EventResult struct {
+	Order  int      `json:"order"`
+	Date   string   `json:"date"`
+	Venue  string   `json:"venue"`
+	Room   string   `json:"room"`
+	Folder string   `json:"folder"`
+	Sets   []string `json:"sets"` // scramble set names moved into the folder
+}
+
+// Run sorts the computer-display PDFs of opts.ZipPath into
+// OutDir/<venue>/<room>/<date>/<order>_<event>_r<round> and writes the
+// passcodes in schedule order to OutDir/sortedPasscode.txt.
+func Run(opts Options) (*Result, error) {
+	encrypted, err := isZipEncrypted(opts.ZipPath)
 	if err != nil {
-		return err
+		return nil, fmt.Errorf("opening scramble zip: %w", err)
+	}
+	if encrypted && opts.Password == "" {
+		return nil, ErrPasswordRequired
+	}
+
+	competition, err := getWCIF(opts.CompetitionID)
+	if err != nil {
+		return nil, err
 	}
 
 	events, err := buildEventDetails(competition)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	exePath, err := os.Executable()
+	outDir, err := filepath.Abs(opts.OutDir)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	exeDir := filepath.Dir(exePath)
-
-	scrambleZip := filepath.Join(exeDir, competition.CompetitionName+".zip")
-	if _, err := os.Stat(scrambleZip); err != nil {
-		return fmt.Errorf("scramble zip not found: %w", err)
-	}
-
-	password := ""
-	encrypted, err := isZipEncrypted(scrambleZip)
-	if err != nil {
-		return fmt.Errorf("checking zip encryption: %w", err)
-	}
-	if encrypted {
-		fmt.Println("The ZIP file is password-protected.")
-		password = prompt(stdin, "Enter the password: ")
-	}
-	if err := stdin.Err(); err != nil {
-		return fmt.Errorf("reading input: %w", err)
+	if err := os.MkdirAll(outDir, os.ModePerm); err != nil {
+		return nil, err
 	}
 
 	// The extracted files include the secret passcodes, so always remove them.
 	// Extract next to the output so the PDFs can be moved with os.Rename (same drive).
-	extractDir, err := os.MkdirTemp(exeDir, "extracted_files_")
+	extractDir, err := os.MkdirTemp(filepath.Dir(outDir), "extracted_files_")
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer func() {
-		if err := os.RemoveAll(extractDir); err != nil {
-			fmt.Println("Error removing extraction folder:", err)
-		}
-	}()
+	defer os.RemoveAll(extractDir)
 
 	displayZipName := competition.CompetitionName + " - Computer Display PDFs.zip"
 	passcodeName := competition.CompetitionName + " - Computer Display PDF Passcodes - SECRET.txt"
 
-	if err := extractFiles(scrambleZip, extractDir, password, displayZipName, passcodeName); err != nil {
-		return err
+	if err := extractFiles(opts.ZipPath, extractDir, opts.Password, displayZipName, passcodeName); err != nil {
+		return nil, err
 	}
 
 	displayDir := filepath.Join(extractDir, "scramble_display")
 	if err := extractAll(filepath.Join(extractDir, displayZipName), displayDir); err != nil {
-		return err
+		return nil, err
 	}
 
 	passcodes, err := readPasscodes(filepath.Join(extractDir, passcodeName))
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	return writeOutput(events, passcodes, displayDir, filepath.Join(exeDir, outputDirName))
+	result := &Result{
+		CompetitionName: competition.CompetitionName,
+		OutDir:          outDir,
+		PasscodeFile:    filepath.Join(outDir, passcodeOut),
+	}
+	if err := writeOutput(events, passcodes, displayDir, result); err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 // buildEventDetails turns the schedule's event activities into EventDetails sorted by start time.
@@ -203,14 +227,10 @@ func readPasscodes(path string) (map[string]string, error) {
 	return passcodes, scanner.Err()
 }
 
-// writeOutput moves every event's PDFs into its folder under outDir and
+// writeOutput moves every event's PDFs into its folder under result.OutDir and
 // writes the passcodes, grouped by date, in schedule order.
-func writeOutput(events []EventDetail, passcodes map[string]string, displayDir, outDir string) error {
-	if err := os.MkdirAll(outDir, os.ModePerm); err != nil {
-		return err
-	}
-
-	file, err := os.Create(filepath.Join(outDir, passcodeOut))
+func writeOutput(events []EventDetail, passcodes map[string]string, displayDir string, result *Result) error {
+	file, err := os.Create(result.PasscodeFile)
 	if err != nil {
 		return err
 	}
@@ -226,7 +246,14 @@ func writeOutput(events []EventDetail, passcodes map[string]string, displayDir, 
 			fmt.Fprintln(w, date)
 		}
 
-		eventDir := filepath.Join(outDir, event.EventVenue, event.EventRoom, date, strconv.Itoa(i+1)+"_"+event.folderName())
+		er := EventResult{
+			Order:  i + 1,
+			Date:   date,
+			Venue:  event.EventVenue,
+			Room:   event.EventRoom,
+			Folder: strconv.Itoa(i+1) + "_" + event.folderName(),
+		}
+		eventDir := filepath.Join(result.OutDir, er.Venue, er.Room, date, er.Folder)
 		if err := os.MkdirAll(eventDir, os.ModePerm); err != nil {
 			return err
 		}
@@ -236,13 +263,16 @@ func writeOutput(events []EventDetail, passcodes map[string]string, displayDir, 
 			if err := os.Rename(filepath.Join(displayDir, fileName), filepath.Join(eventDir, fileName)); err != nil {
 				return fmt.Errorf("moving %q: %w", fileName, err)
 			}
+			er.Sets = append(er.Sets, set.name)
 
 			passcode, ok := passcodes[set.name]
 			if !ok {
-				fmt.Printf("Warning: no passcode found for %q\n", set.name)
+				result.Warnings = append(result.Warnings, fmt.Sprintf("no passcode found for %q", set.name))
 			}
 			fmt.Fprintf(w, "%s: %s\n", set.label, passcode)
 		}
+
+		result.Events = append(result.Events, er)
 	}
 
 	// bufio.Writer keeps the first write error and returns it from Flush.
@@ -261,6 +291,9 @@ func getWCIF(competitionID string) (WCACompetition, error) {
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusNotFound {
+		return competition, fmt.Errorf("%w: %q", ErrCompetitionNotFound, competitionID)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return competition, fmt.Errorf("WCIF API returned %s for competition %q", resp.Status, competitionID)
 	}
@@ -300,7 +333,7 @@ func extractFiles(zipPath, destDir, password string, names ...string) error {
 	}
 
 	for name := range wanted {
-		return fmt.Errorf("%q not found in %s", name, zipPath)
+		return fmt.Errorf("%w: %q not found in it", ErrZipMismatch, name)
 	}
 	return nil
 }
@@ -332,6 +365,9 @@ func extractAll(zipPath, destDir string) error {
 func extractEntry(f *zip.File, dest string) error {
 	src, err := f.Open()
 	if err != nil {
+		if f.IsEncrypted() && isPasswordError(err) {
+			return ErrWrongPassword
+		}
 		return fmt.Errorf("opening %q: %w", f.Name, err)
 	}
 	defer src.Close()
@@ -343,9 +379,21 @@ func extractEntry(f *zip.File, dest string) error {
 	defer dst.Close()
 
 	if _, err := io.Copy(dst, src); err != nil {
+		if f.IsEncrypted() && isPasswordError(err) {
+			return ErrWrongPassword
+		}
 		return fmt.Errorf("extracting %q: %w", f.Name, err)
 	}
 	return dst.Close()
+}
+
+func isPasswordError(err error) bool {
+	for _, target := range []error{zip.ErrPassword, zip.ErrChecksum, zip.ErrAuthentication, zip.ErrDecryption} {
+		if errors.Is(err, target) {
+			return true
+		}
+	}
+	return false
 }
 
 func isZipEncrypted(zipPath string) (bool, error) {
@@ -361,12 +409,6 @@ func isZipEncrypted(zipPath string) (bool, error) {
 		}
 	}
 	return false, nil
-}
-
-func prompt(scanner *bufio.Scanner, message string) string {
-	fmt.Print(message)
-	scanner.Scan()
-	return strings.TrimSpace(scanner.Text())
 }
 
 func getAlphabetFromOrder(num int) string {
