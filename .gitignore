@@ -1,0 +1,10 @@
+# macOS
+.DS_Store
+
+# Build output
+/executable/
+*.exe
+
+# Temporary extraction folders and generated output
+extracted_files*/
+/scramble/

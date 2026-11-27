@@ -1,6 +1,9 @@
 package organizer
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
 
 type WCACompetition struct {
 	CompetitionName string   `json:"name"`
@@ -14,17 +17,22 @@ type Event struct {
 }
 
 type Round struct {
-	RoundID              string               `json:"id"`
-	Format               string               `json:"format"`
-	TimeLimit            TimeLimit            `json:"timeLimit"`
-	Cutoff               int                  `json:"cutoff"`
-	AdvancementCondition AdvancementCondition `json:"advancementCondition"`
-	ScrambleSetCount     int                  `json:"scrambleSetCount"`
+	RoundID              string                `json:"id"`
+	Format               string                `json:"format"`
+	TimeLimit            *TimeLimit            `json:"timeLimit"`            // nil when not set
+	Cutoff               *Cutoff               `json:"cutoff"`               // nil when the round has no cutoff
+	AdvancementCondition *AdvancementCondition `json:"advancementCondition"` // nil for final rounds
+	ScrambleSetCount     int                   `json:"scrambleSetCount"`
 }
 
 type TimeLimit struct {
 	CentiSeconds       int      `json:"centiseconds"`
 	CumulativeRoundIDs []string `json:"cumulativeRoundIds"`
+}
+
+type Cutoff struct {
+	NumberOfAttempts int `json:"numberOfAttempts"`
+	AttemptResult    int `json:"attemptResult"`
 }
 
 type AdvancementCondition struct {
@@ -41,6 +49,7 @@ type Schedule struct {
 type Venue struct {
 	VenueID   int    `json:"id"`
 	VenueName string `json:"name"`
+	Timezone  string `json:"timezone"` // IANA name, e.g. "Asia/Bangkok"
 	Rooms     []Room `json:"rooms"`
 }
 
@@ -60,18 +69,49 @@ type Activity struct {
 }
 
 type EventDetail struct {
-	EventCode         string
-	EventName         string
-	EventVenue        string
-	EventRoom         string
-	EventRound        int
-	EventAttempt      int
-	EventGroupDetails []EventGroupDetail
-	EventStartTime    time.Time
+	EventCode      string
+	EventName      string
+	EventVenue     string
+	EventRoom      string
+	EventRound     int
+	EventAttempt   int       // only for attempt-based events (FMC, MBLD)
+	EventGroups    []string  // scramble set letters: "A", "B", ...
+	EventStartTime time.Time // in the venue's local time
 }
 
-type EventGroupDetail struct {
-	EventGroup       string
-	EventGroupNumber int
-	EventStartTime   time.Time
+// scrambleSet is one computer-display PDF of an event.
+type scrambleSet struct {
+	name  string // PDF file name without ".pdf", as written in the passcode file
+	label string // line label in sortedPasscode.txt
+}
+
+// isAttemptBased reports whether the event is scheduled per attempt (one set A each) instead of per group.
+func (e EventDetail) isAttemptBased() bool {
+	return e.EventCode == "333fm" || e.EventCode == "333mbf"
+}
+
+func (e EventDetail) folderName() string {
+	name := fmt.Sprintf("%s_r%d", e.EventName, e.EventRound)
+	if e.isAttemptBased() {
+		name += fmt.Sprintf("_a%d", e.EventAttempt)
+	}
+	return name
+}
+
+func (e EventDetail) scrambleSets() []scrambleSet {
+	if e.isAttemptBased() {
+		return []scrambleSet{{
+			name:  fmt.Sprintf("%s Round %d Scramble Set A Attempt %d", e.EventName, e.EventRound, e.EventAttempt),
+			label: fmt.Sprintf("%s Round%d Attempt%d", e.EventName, e.EventRound, e.EventAttempt),
+		}}
+	}
+
+	sets := make([]scrambleSet, 0, len(e.EventGroups))
+	for _, group := range e.EventGroups {
+		sets = append(sets, scrambleSet{
+			name:  fmt.Sprintf("%s Round %d Scramble Set %s", e.EventName, e.EventRound, group),
+			label: fmt.Sprintf("%s Round%d Set(%s)", e.EventName, e.EventRound, group),
+		})
+	}
+	return sets
 }
