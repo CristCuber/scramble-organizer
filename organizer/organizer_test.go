@@ -1,0 +1,571 @@
+package organizer
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yeka/zip"
+)
+
+// ---- pure helpers ----
+
+func TestParseActivityCode(t *testing.T) {
+	tests := []struct {
+		code      string
+		wantEvent string
+		wantParts map[byte]int
+		wantErr   bool
+	}{
+		{"333-r1", "333", map[byte]int{'r': 1}, false},
+		{"333-r1-g2", "333", map[byte]int{'r': 1, 'g': 2}, false},
+		{"333fm-r2-a3", "333fm", map[byte]int{'r': 2, 'a': 3}, false},
+		{"333-g1", "", nil, true},  // no round
+		{"333", "", nil, true},     // no round
+		{"333-r", "", nil, true},   // part too short
+		{"333-rx", "", nil, true},  // not a number
+		{"333-r1-", "", nil, true}, // empty part
+	}
+	for _, tt := range tests {
+		t.Run(tt.code, func(t *testing.T) {
+			event, parts, err := parseActivityCode(tt.code)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.wantErr {
+				return
+			}
+			if event != tt.wantEvent {
+				t.Errorf("event = %q, want %q", event, tt.wantEvent)
+			}
+			if !reflect.DeepEqual(parts, tt.wantParts) {
+				t.Errorf("parts = %v, want %v", parts, tt.wantParts)
+			}
+		})
+	}
+}
+
+func TestGetAlphabetFromOrder(t *testing.T) {
+	tests := map[int]string{1: "A", 2: "B", 26: "Z", 0: "", 27: "", -1: ""}
+	for in, want := range tests {
+		if got := getAlphabetFromOrder(in); got != want {
+			t.Errorf("getAlphabetFromOrder(%d) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestEventDetailFolderNameAndSets(t *testing.T) {
+	groups := EventDetail{EventCode: "333", EventName: "3x3x3", EventRound: 2, EventGroups: []string{"A", "B"}}
+	if got := groups.folderName(); got != "3x3x3_r2" {
+		t.Errorf("folderName = %q", got)
+	}
+	wantSets := []scrambleSet{
+		{name: "3x3x3 Round 2 Scramble Set A", label: "3x3x3 Round2 Set(A)"},
+		{name: "3x3x3 Round 2 Scramble Set B", label: "3x3x3 Round2 Set(B)"},
+	}
+	if got := groups.scrambleSets(); !reflect.DeepEqual(got, wantSets) {
+		t.Errorf("scrambleSets = %+v, want %+v", got, wantSets)
+	}
+
+	for _, code := range []string{"333fm", "333mbf"} {
+		name := EventCodeToFullMap[code]
+		attempt := EventDetail{EventCode: code, EventName: name, EventRound: 1, EventAttempt: 3, EventGroups: []string{"A", "B"}}
+		if !attempt.isAttemptBased() {
+			t.Errorf("%s should be attempt based", code)
+		}
+		if got, want := attempt.folderName(), name+"_r1_a3"; got != want {
+			t.Errorf("folderName = %q, want %q", got, want)
+		}
+		want := []scrambleSet{{
+			name:  name + " Round 1 Scramble Set A Attempt 3",
+			label: name + " Round1 Attempt3",
+		}}
+		if got := attempt.scrambleSets(); !reflect.DeepEqual(got, want) {
+			t.Errorf("scrambleSets = %+v, want %+v", got, want)
+		}
+	}
+
+	empty := EventDetail{EventCode: "222", EventName: "2x2x2", EventRound: 1}
+	if got := empty.scrambleSets(); len(got) != 0 {
+		t.Errorf("no groups should give no sets, got %+v", got)
+	}
+}
+
+// ---- schedule ----
+
+func TestBuildEventDetails(t *testing.T) {
+	events, err := buildEventDetails(testCompetition())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	type row struct {
+		code, start string
+		round       int
+		attempt     int
+		groups      []string
+	}
+	var got []row
+	for _, e := range events {
+		got = append(got, row{e.EventCode, e.EventStartTime.Format("2006-01-02 15:04 MST"), e.EventRound, e.EventAttempt, e.EventGroups})
+		if e.EventVenue != "Main Venue" || e.EventRoom != "Main Room" {
+			t.Errorf("venue/room = %q/%q", e.EventVenue, e.EventRoom)
+		}
+	}
+	want := []row{
+		{"222", "2026-03-01 08:00 +07", 1, 0, []string{"A"}},
+		{"333", "2026-03-01 09:00 +07", 1, 0, []string{"A", "B"}},
+		// 18:00 UTC is already the next day in Bangkok.
+		{"333fm", "2026-03-02 01:00 +07", 1, 1, nil},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("events =\n%+v\nwant\n%+v", got, want)
+	}
+	if events[0].EventName != "2x2x2" || events[2].EventName != "3x3x3 Fewest Moves" {
+		t.Errorf("event names = %q, %q", events[0].EventName, events[2].EventName)
+	}
+}
+
+func TestBuildEventDetailsStableForSameStart(t *testing.T) {
+	start := time.Date(2026, 3, 1, 2, 0, 0, 0, time.UTC)
+	comp := WCACompetition{Schedule: Schedule{Venues: []Venue{{
+		VenueName: "V", Timezone: "UTC",
+		Rooms: []Room{
+			{RoomName: "Red", Activities: []Activity{{ActivityCode: "pyram-r1", StartTime: start}}},
+			{RoomName: "Blue", Activities: []Activity{{ActivityCode: "skewb-r1", StartTime: start}}},
+		},
+	}}}}
+	events, err := buildEventDetails(comp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if events[0].EventRoom != "Red" || events[1].EventRoom != "Blue" {
+		t.Errorf("equal start times should keep schedule order, got %s, %s", events[0].EventRoom, events[1].EventRoom)
+	}
+}
+
+func TestBuildEventDetailsErrors(t *testing.T) {
+	badTZ := testCompetition()
+	badTZ.Schedule.Venues[0].Timezone = "Not/AZone"
+	if _, err := buildEventDetails(badTZ); err == nil || !strings.Contains(err.Error(), "invalid timezone") {
+		t.Errorf("bad timezone: err = %v", err)
+	}
+
+	badCode := testCompetition()
+	badCode.Schedule.Venues[0].Rooms[0].Activities[0].ActivityCode = "333-gx"
+	if _, err := buildEventDetails(badCode); err == nil {
+		t.Error("bad activity code: want error")
+	}
+
+	badChild := testCompetition()
+	badChild.Schedule.Venues[0].Rooms[0].Activities[0].ChildActivities[0].ActivityCode = "333-r1-gx"
+	if _, err := buildEventDetails(badChild); err == nil {
+		t.Error("bad child activity code: want error")
+	}
+}
+
+// ---- passcodes ----
+
+func TestReadPasscodes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "codes.txt")
+	content := "Header line without colon\n" +
+		"3x3x3 Round 1 Scramble Set A: abc123\n" +
+		"  2x2x2 Round 1 Scramble Set A :  xyz  \n" +
+		"\n" +
+		"Weird: has: colons\n"
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := readPasscodes(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{
+		"3x3x3 Round 1 Scramble Set A": "abc123",
+		"2x2x2 Round 1 Scramble Set A": "xyz",
+		"Weird":                        "has: colons",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("passcodes = %v, want %v", got, want)
+	}
+
+	if _, err := readPasscodes(filepath.Join(t.TempDir(), "missing.txt")); err == nil {
+		t.Error("missing file: want error")
+	}
+}
+
+// ---- zip handling ----
+
+func TestIsZipEncrypted(t *testing.T) {
+	dir := t.TempDir()
+	plain := writeZip(t, filepath.Join(dir, "plain.zip"), "", map[string][]byte{"a.txt": []byte("a")})
+	secret := writeZip(t, filepath.Join(dir, "secret.zip"), "pw", map[string][]byte{"a.txt": []byte("a")})
+
+	if enc, err := isZipEncrypted(plain); err != nil || enc {
+		t.Errorf("plain: enc=%v err=%v", enc, err)
+	}
+	if enc, err := isZipEncrypted(secret); err != nil || !enc {
+		t.Errorf("secret: enc=%v err=%v", enc, err)
+	}
+	if _, err := isZipEncrypted(filepath.Join(dir, "missing.zip")); err == nil {
+		t.Error("missing zip: want error")
+	}
+}
+
+func TestExtractFiles(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string][]byte{
+		"nested/folder/wanted.txt": []byte("hello"),
+		"other.txt":                []byte("skip me"),
+	}
+	plain := writeZip(t, filepath.Join(dir, "plain.zip"), "", files)
+	secret := writeZip(t, filepath.Join(dir, "secret.zip"), "pw", files)
+
+	t.Run("plain, flattens path", func(t *testing.T) {
+		dest := t.TempDir()
+		if err := extractFiles(plain, dest, "", "wanted.txt"); err != nil {
+			t.Fatal(err)
+		}
+		assertFile(t, filepath.Join(dest, "wanted.txt"), "hello")
+		if _, err := os.Stat(filepath.Join(dest, "other.txt")); !os.IsNotExist(err) {
+			t.Error("unrequested file was extracted")
+		}
+	})
+
+	t.Run("encrypted, right password", func(t *testing.T) {
+		dest := t.TempDir()
+		if err := extractFiles(secret, dest, "pw", "wanted.txt"); err != nil {
+			t.Fatal(err)
+		}
+		assertFile(t, filepath.Join(dest, "wanted.txt"), "hello")
+	})
+
+	t.Run("encrypted, wrong password", func(t *testing.T) {
+		err := extractFiles(secret, t.TempDir(), "nope", "wanted.txt")
+		if !errors.Is(err, ErrWrongPassword) {
+			t.Errorf("err = %v, want ErrWrongPassword", err)
+		}
+	})
+
+	t.Run("missing entry", func(t *testing.T) {
+		err := extractFiles(plain, t.TempDir(), "", "wanted.txt", "absent.txt")
+		if !errors.Is(err, ErrZipMismatch) || !strings.Contains(err.Error(), "absent.txt") {
+			t.Errorf("err = %v, want ErrZipMismatch naming absent.txt", err)
+		}
+	})
+}
+
+func TestExtractAllFlattensAndBlocksTraversal(t *testing.T) {
+	dir := t.TempDir()
+	zipPath := writeZip(t, filepath.Join(dir, "in.zip"), "", map[string][]byte{
+		"sub/a.pdf":  []byte("A"),
+		"b.pdf":      []byte("B"),
+		"../evil.sh": []byte("X"),
+	})
+	dest := filepath.Join(dir, "out", "dest")
+	if err := extractAll(zipPath, dest); err != nil {
+		t.Fatal(err)
+	}
+	assertFile(t, filepath.Join(dest, "a.pdf"), "A")
+	assertFile(t, filepath.Join(dest, "b.pdf"), "B")
+	assertFile(t, filepath.Join(dest, "evil.sh"), "X")
+	if _, err := os.Stat(filepath.Join(dir, "out", "evil.sh")); !os.IsNotExist(err) {
+		t.Error("entry escaped destDir")
+	}
+}
+
+// ---- WCIF ----
+
+func TestGetWCIF(t *testing.T) {
+	t.Run("ok", func(t *testing.T) {
+		var gotPath string
+		fakeWCA(t, func(w http.ResponseWriter, r *http.Request) {
+			gotPath = r.URL.EscapedPath()
+			json.NewEncoder(w).Encode(testCompetition())
+		})
+		comp, err := getWCIF("Test Open/2026")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if comp.CompetitionName != "Test Open 2026" || len(comp.Schedule.Venues) != 1 {
+			t.Errorf("competition = %+v", comp)
+		}
+		if want := "/api/v0/competitions/Test%20Open%2F2026/wcif/public"; gotPath != want {
+			t.Errorf("path = %q, want %q (id must be escaped)", gotPath, want)
+		}
+	})
+
+	t.Run("not found", func(t *testing.T) {
+		fakeWCA(t, func(w http.ResponseWriter, r *http.Request) { http.NotFound(w, r) })
+		if _, err := getWCIF("Nope"); !errors.Is(err, ErrCompetitionNotFound) {
+			t.Errorf("err = %v, want ErrCompetitionNotFound", err)
+		}
+	})
+
+	t.Run("server error", func(t *testing.T) {
+		fakeWCA(t, func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) })
+		_, err := getWCIF("X")
+		if err == nil || errors.Is(err, ErrCompetitionNotFound) || !strings.Contains(err.Error(), "502") {
+			t.Errorf("err = %v", err)
+		}
+	})
+
+	t.Run("bad json", func(t *testing.T) {
+		fakeWCA(t, func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("{not json")) })
+		if _, err := getWCIF("X"); err == nil || !strings.Contains(err.Error(), "decoding WCIF") {
+			t.Errorf("err = %v", err)
+		}
+	})
+}
+
+// ---- Run end to end ----
+
+func TestRun(t *testing.T) {
+	serveCompetition(t, testCompetition())
+	dir := t.TempDir()
+	zipPath := writeScrambleZip(t, filepath.Join(dir, "in.zip"), "Test Open 2026", "")
+	outDir := filepath.Join(dir, "scramble")
+
+	result, err := Run(Options{CompetitionID: "TestOpen2026", ZipPath: zipPath, OutDir: outDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if result.CompetitionName != "Test Open 2026" || result.OutDir != outDir {
+		t.Errorf("result = %+v", result)
+	}
+
+	wantEvents := []EventResult{
+		{Order: 1, Date: "2026-03-01", Venue: "Main Venue", Room: "Main Room", Folder: "1_2x2x2_r1",
+			Sets: []string{"2x2x2 Round 1 Scramble Set A"}},
+		{Order: 2, Date: "2026-03-01", Venue: "Main Venue", Room: "Main Room", Folder: "2_3x3x3_r1",
+			Sets: []string{"3x3x3 Round 1 Scramble Set A", "3x3x3 Round 1 Scramble Set B"}},
+		{Order: 3, Date: "2026-03-02", Venue: "Main Venue", Room: "Main Room", Folder: "3_3x3x3 Fewest Moves_r1_a1",
+			Sets: []string{"3x3x3 Fewest Moves Round 1 Scramble Set A Attempt 1"}},
+	}
+	if !reflect.DeepEqual(result.Events, wantEvents) {
+		t.Errorf("events =\n%+v\nwant\n%+v", result.Events, wantEvents)
+	}
+
+	wantWarnings := []string{`no passcode found for "3x3x3 Fewest Moves Round 1 Scramble Set A Attempt 1"`}
+	if !reflect.DeepEqual(result.Warnings, wantWarnings) {
+		t.Errorf("warnings = %q, want %q", result.Warnings, wantWarnings)
+	}
+
+	for _, ev := range wantEvents {
+		for _, set := range ev.Sets {
+			assertFile(t, filepath.Join(outDir, ev.Venue, ev.Room, ev.Date, ev.Folder, set+".pdf"), "pdf:"+set)
+		}
+	}
+
+	assertFile(t, result.PasscodeFile, "2026-03-01\n"+
+		"2x2x2 Round1 Set(A): p222a\n"+
+		"3x3x3 Round1 Set(A): p333a\n"+
+		"3x3x3 Round1 Set(B): p333b\n"+
+		"2026-03-02\n"+
+		"3x3x3 Fewest Moves Round1 Attempt1: \n")
+
+	// The extracted secrets must not be left behind next to the output.
+	leftovers, _ := filepath.Glob(filepath.Join(dir, "extracted_files_*"))
+	if len(leftovers) != 0 {
+		t.Errorf("temporary extract folder left behind: %v", leftovers)
+	}
+}
+
+func TestRunPasswordFlow(t *testing.T) {
+	serveCompetition(t, testCompetition())
+	dir := t.TempDir()
+	zipPath := writeScrambleZip(t, filepath.Join(dir, "in.zip"), "Test Open 2026", "secret")
+
+	opts := Options{CompetitionID: "TestOpen2026", ZipPath: zipPath, OutDir: filepath.Join(dir, "out")}
+	if _, err := Run(opts); !errors.Is(err, ErrPasswordRequired) {
+		t.Fatalf("no password: err = %v, want ErrPasswordRequired", err)
+	}
+
+	opts.Password = "wrong"
+	if _, err := Run(opts); !errors.Is(err, ErrWrongPassword) {
+		t.Fatalf("wrong password: err = %v, want ErrWrongPassword", err)
+	}
+
+	opts.Password = "secret"
+	result, err := Run(opts)
+	if err != nil {
+		t.Fatalf("right password: %v", err)
+	}
+	if len(result.Events) != 3 {
+		t.Errorf("got %d events, want 3", len(result.Events))
+	}
+}
+
+func TestRunErrors(t *testing.T) {
+	dir := t.TempDir()
+
+	t.Run("zip missing", func(t *testing.T) {
+		_, err := Run(Options{ZipPath: filepath.Join(dir, "missing.zip"), OutDir: filepath.Join(dir, "out")})
+		if err == nil || !strings.Contains(err.Error(), "opening scramble zip") {
+			t.Errorf("err = %v", err)
+		}
+	})
+
+	t.Run("zip of another competition", func(t *testing.T) {
+		serveCompetition(t, testCompetition())
+		zipPath := writeScrambleZip(t, filepath.Join(dir, "other.zip"), "Other Comp 2026", "")
+		_, err := Run(Options{CompetitionID: "TestOpen2026", ZipPath: zipPath, OutDir: filepath.Join(dir, "out")})
+		if !errors.Is(err, ErrZipMismatch) {
+			t.Errorf("err = %v, want ErrZipMismatch", err)
+		}
+	})
+
+	t.Run("PDF missing from display zip", func(t *testing.T) {
+		comp := testCompetition()
+		// Ask for a group C that the zip does not contain.
+		act := &comp.Schedule.Venues[0].Rooms[0].Activities[0]
+		act.ChildActivities = append(act.ChildActivities, Activity{ActivityCode: "333-r1-g3"})
+		serveCompetition(t, comp)
+		zipPath := writeScrambleZip(t, filepath.Join(dir, "short.zip"), "Test Open 2026", "")
+		_, err := Run(Options{CompetitionID: "TestOpen2026", ZipPath: zipPath, OutDir: filepath.Join(dir, "out2")})
+		if err == nil || !strings.Contains(err.Error(), "3x3x3 Round 1 Scramble Set C.pdf") {
+			t.Errorf("err = %v", err)
+		}
+	})
+}
+
+// ---- fixtures ----
+
+// testCompetition is one Bangkok venue: 222 r1 (1 group), 333 r1 (2 groups),
+// a lunch break, and FMC attempt 1 that falls on the next local day.
+func testCompetition() WCACompetition {
+	utc := func(h int) time.Time { return time.Date(2026, 3, 1, h, 0, 0, 0, time.UTC) }
+	return WCACompetition{
+		CompetitionName: "Test Open 2026",
+		Schedule: Schedule{
+			StartDate:    "2026-03-01",
+			NumberOfDays: 2,
+			Venues: []Venue{{
+				VenueID: 1, VenueName: "Main Venue", Timezone: "Asia/Bangkok",
+				Rooms: []Room{{
+					RoomID: 1, RoomName: "Main Room",
+					Activities: []Activity{
+						{ActivityCode: "333-r1", StartTime: utc(2), ChildActivities: []Activity{
+							{ActivityCode: "333-r1-g1"}, {ActivityCode: "333-r1-g2"},
+						}},
+						{ActivityCode: "other-lunch", StartTime: utc(5)},
+						{ActivityCode: "333fm-r1-a1", StartTime: utc(18), ChildActivities: []Activity{
+							{ActivityCode: "333fm-r1-a1-g1"},
+						}},
+						{ActivityCode: "222-r1", StartTime: utc(1), ChildActivities: []Activity{
+							{ActivityCode: "222-r1-g1"},
+						}},
+					},
+				}},
+			}},
+		},
+	}
+}
+
+// writeScrambleZip builds a TNoodle-like zip for testCompetition's events.
+// The FMC set deliberately has no passcode.
+func writeScrambleZip(t *testing.T, path, competitionName, password string) string {
+	t.Helper()
+	sets := []string{
+		"2x2x2 Round 1 Scramble Set A",
+		"3x3x3 Round 1 Scramble Set A",
+		"3x3x3 Round 1 Scramble Set B",
+		"3x3x3 Fewest Moves Round 1 Scramble Set A Attempt 1",
+	}
+	pdfs := map[string][]byte{}
+	for _, s := range sets {
+		pdfs["display/"+s+".pdf"] = []byte("pdf:" + s)
+	}
+	display := zipBytes(t, "", pdfs)
+
+	passcodes := "Passcodes for " + competitionName + "\n" +
+		"2x2x2 Round 1 Scramble Set A: p222a\n" +
+		"3x3x3 Round 1 Scramble Set A: p333a\n" +
+		"3x3x3 Round 1 Scramble Set B: p333b\n"
+
+	return writeZip(t, path, password, map[string][]byte{
+		competitionName + "/Printing/" + competitionName + " - Computer Display PDFs.zip":                   display,
+		competitionName + "/Printing/" + competitionName + " - Computer Display PDF Passcodes - SECRET.txt": []byte(passcodes),
+		competitionName + "/Interchange/" + competitionName + ".json":                                       []byte("{}"),
+	})
+}
+
+func writeZip(t *testing.T, path, password string, files map[string][]byte) string {
+	t.Helper()
+	if err := os.WriteFile(path, zipBytes(t, password, files), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func zipBytes(t *testing.T, password string, files map[string][]byte) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, data := range files {
+		var w interface{ Write([]byte) (int, error) }
+		var err error
+		if password != "" {
+			w, err = zw.Encrypt(name, password, zip.AES256Encryption)
+		} else {
+			w, err = zw.Create(name)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func assertFile(t *testing.T, path, want string) {
+	t.Helper()
+	got, err := os.ReadFile(path)
+	if err != nil {
+		t.Errorf("reading %s: %v", path, err)
+		return
+	}
+	if string(got) != want {
+		t.Errorf("%s =\n%q\nwant\n%q", path, got, want)
+	}
+}
+
+// fakeWCA sends every outgoing HTTP request of http.DefaultTransport to handler for the test's duration.
+func fakeWCA(t *testing.T, handler http.HandlerFunc) {
+	t.Helper()
+	srv := httptest.NewServer(handler)
+	t.Cleanup(srv.Close)
+
+	orig := http.DefaultTransport
+	http.DefaultTransport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		r = r.Clone(r.Context())
+		r.URL.Scheme = "http"
+		r.URL.Host = strings.TrimPrefix(srv.URL, "http://")
+		return orig.RoundTrip(r)
+	})
+	t.Cleanup(func() { http.DefaultTransport = orig })
+}
+
+func serveCompetition(t *testing.T, comp WCACompetition) {
+	t.Helper()
+	fakeWCA(t, func(w http.ResponseWriter, r *http.Request) { json.NewEncoder(w).Encode(comp) })
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
