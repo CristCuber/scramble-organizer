@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="th">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,8 +11,10 @@
     --text: #1d2330;
     --muted: #667085;
     --line: #e3e6eb;
+    --field-line: #7d8799;
     --accent: #2563eb;
-    --accent-dark: #1d4ed8;
+    --button: #2563eb;
+    --button-hover: #1d4ed8;
     --ok-bg: #ecfdf3;
     --ok-text: #067647;
     --err-bg: #fef3f2;
@@ -27,8 +29,10 @@
       --text: #e7e9ee;
       --muted: #9aa3b2;
       --line: #2c313b;
-      --accent: #4f8cff;
-      --accent-dark: #3b78ee;
+      --field-line: #6b7484;
+      --accent: #7aa7ff;
+      --button: #2563eb;
+      --button-hover: #1d4ed8;
       --ok-bg: #0f2a1d;
       --ok-text: #6ce0a3;
       --err-bg: #2d1514;
@@ -40,7 +44,7 @@
   * { box-sizing: border-box; }
   body {
     margin: 0;
-    font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans Thai", "Leelawadee UI", Tahoma, sans-serif;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     background: var(--bg);
     color: var(--text);
     line-height: 1.5;
@@ -64,27 +68,43 @@
     font: inherit;
     color: var(--text);
     background: var(--bg);
-    border: 1px solid var(--line);
+    border: 1px solid var(--field-line);
     border-radius: 8px;
   }
-  input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  input:focus-visible, .button:focus-visible, button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
   .drop {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 4px;
     padding: 28px 16px;
-    border: 2px dashed var(--line);
+    border: 2px dashed var(--field-line);
     border-radius: 10px;
     text-align: center;
     cursor: pointer;
     color: var(--muted);
+    font-weight: 400;
+    margin: 0;
     transition: border-color .15s, background .15s;
   }
   .drop:hover, .drop.over { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+  .drop:has(+ input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
   .drop strong { color: var(--text); }
+  .drop.has-file { border-style: solid; }
   .drop.has-file strong { color: var(--accent); }
-  #zip { display: none; }
   .pw.attention input { border-color: var(--warn-text); }
   button {
     font: inherit;
@@ -94,89 +114,138 @@
     padding: 11px 20px;
     cursor: pointer;
   }
-  .primary { background: var(--accent); color: #fff; width: 100%; }
-  .primary:hover { background: var(--accent-dark); }
-  .primary:disabled { opacity: .6; cursor: progress; }
+  .primary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    background: var(--button);
+    color: #fff;
+  }
+  .primary:hover { background: var(--button-hover); }
+  .primary:disabled { opacity: .75; cursor: progress; }
+  .spinner {
+    width: 16px;
+    height: 16px;
+    border: 2px solid rgb(255 255 255 / .35);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .status { color: var(--muted); font-size: 14px; text-align: center; margin: 10px 0 0; min-height: 1.5em; }
   .button {
     display: inline-block;
     font-weight: 600;
     border-radius: 8px;
     padding: 10px 18px;
     text-decoration: none;
-    background: var(--accent);
+    background: var(--button);
     color: #fff;
     white-space: nowrap;
   }
-  .button:hover { background: var(--accent-dark); }
+  .button:hover { background: var(--button-hover); }
   .msg { border-radius: 10px; padding: 12px 14px; margin-bottom: 20px; }
   .msg.err { background: var(--err-bg); color: var(--err-text); }
   .msg.warn { background: var(--warn-bg); color: var(--warn-text); }
+  .msg strong { display: block; }
   .msg ul { margin: 6px 0 0; padding-left: 20px; }
+  .msg li + li { margin-top: 4px; }
   .done-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
   .done-head h2 { margin: 0; font-size: 19px; }
   .badge { display: inline-block; background: var(--ok-bg); color: var(--ok-text); border-radius: 999px; padding: 2px 10px; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  .notice { margin: 16px 0 0; }
+  .notice .hint { display: block; font-size: 14px; margin-top: 2px; }
   .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 20px 0; }
   .stat { border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
   .stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
   .stat span { color: var(--muted); font-size: 13px; }
-  .path { color: var(--muted); font-size: 13px; word-break: break-all; }
-  h3 { font-size: 15px; margin: 22px 0 8px; }
-  table { width: 100%; border-collapse: collapse; font-size: 14px; }
-  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  h3 { font-size: 15px; margin: 24px 0 8px; }
+  h3 .hint { margin-left: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; table-layout: fixed; }
+  th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: break-word; }
   th { color: var(--muted); font-weight: 600; font-size: 13px; }
-  td.num { font-variant-numeric: tabular-nums; color: var(--muted); width: 3em; }
-  td.sets { color: var(--muted); }
+  /* table-layout: fixed takes the column widths from the header cells. */
+  th.num { width: 2.75em; }
+  th.round { width: 6.5em; }
+  th.sets { width: 6.5em; }
+  th.place { width: 28%; }
+  td.num, td.sets, td.place { color: var(--muted); }
+  .place-inline { display: none; font-size: 13px; }
+  td.num { font-variant-numeric: tabular-nums; }
+  #result:focus { outline: none; }
   [hidden] { display: none !important; }
+  @media (max-width: 480px) {
+    main { padding: 24px 12px 48px; }
+    .card { padding: 18px; }
+    th.round { width: 5em; }
+    th.sets { width: 5.25em; }
+    /* No room for a Room column: show it under the event name. */
+    th.place, td.place { display: none; }
+    .place-inline { display: block; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .drop { transition: none; }
+    .spinner { animation-duration: 2.4s; }
+  }
 </style>
 </head>
 <body>
 <main>
   <h1>Scramble Organizer</h1>
-  <p class="sub">จัดไฟล์ Computer Display PDF จาก TNoodle ลงโฟลเดอร์ตามตารางการแข่งขัน พร้อมรหัสเรียงตามลำดับ แล้วดาวน์โหลดเป็นไฟล์ zip</p>
+  <p class="sub">Sorts the TNoodle Computer Display PDFs into folders by the competition schedule, lists their passcodes in schedule order, and downloads the result as a zip file.</p>
 
-  <form id="form" class="card" autocomplete="off">
+  <form id="form" class="card" autocomplete="off" novalidate>
     <div class="field">
-      <label for="competitionId">Competition ID <span class="hint">เช่น PinklaoCubingMaster2026</span></label>
-      <input type="text" id="competitionId" name="competitionId" required spellcheck="false">
+      <label for="competitionId">Competition ID <span class="hint">e.g. PinklaoCubingMaster2026, or paste the WCA competition link</span></label>
+      <input type="text" id="competitionId" name="competitionId" spellcheck="false" autocapitalize="off">
     </div>
 
     <div class="field">
-      <label>ไฟล์ scramble zip</label>
+      <label id="zipLabel">Scramble zip file</label>
       <label class="drop" id="drop" for="zip">
-        <strong id="fileName">ลากไฟล์ .zip มาวาง หรือคลิกเพื่อเลือก</strong>
-        <span class="hint" id="fileHint">ไฟล์ zip ที่ได้จาก TNoodle</span>
+        <strong id="fileName">Drop the .zip file here, or click to choose one</strong>
+        <span class="hint" id="fileHint">The zip file generated by TNoodle</span>
       </label>
-      <input type="file" id="zip" name="zip" accept=".zip,application/zip">
+      <input type="file" id="zip" name="zip" accept=".zip,application/zip" class="visually-hidden" aria-labelledby="zipLabel fileName">
     </div>
 
     <div class="field pw" id="pwField">
-      <label for="password">รหัสผ่าน zip <span class="hint">ใส่เฉพาะเมื่อไฟล์ zip มีรหัสผ่าน</span></label>
+      <label for="password">Zip password <span class="hint">Only if the zip file has a password</span></label>
       <input type="password" id="password" name="password">
     </div>
 
-    <div class="msg err" id="error" hidden></div>
+    <div class="msg err" id="error" role="alert" hidden></div>
 
-    <button type="submit" class="primary" id="submit">เริ่มจัดไฟล์</button>
+    <button type="submit" class="primary" id="submit">
+      <span class="spinner" id="spinner" hidden></span>
+      <span id="submitText">Organize scrambles</span>
+    </button>
+    <p class="status" id="status" aria-live="polite"></p>
   </form>
 
-  <section class="card" id="result" hidden>
+  <section class="card" id="result" tabindex="-1" hidden>
     <div class="done-head">
       <div>
-        <span class="badge">เสร็จแล้ว</span>
+        <span class="badge">Done</span>
         <h2 id="compName"></h2>
       </div>
-      <a class="button" id="download" download>ดาวน์โหลดอีกครั้ง</a>
+      <a class="button" id="download" download>Download again</a>
     </div>
+
+    <p class="notice">
+      Downloaded <b id="downloadName"></b>
+      <span class="hint">It holds one folder per round and sortedPasscode.txt. If the download did not start, click “Download again”.</span>
+    </p>
 
     <div class="stats">
-      <div class="stat"><b id="statEvents"></b><span>รายการ</span></div>
-      <div class="stat"><b id="statSets"></b><span>ไฟล์ PDF</span></div>
-      <div class="stat"><b id="statDays"></b><span>วัน</span></div>
+      <div class="stat"><b id="statRounds"></b><span>Rounds</span></div>
+      <div class="stat"><b id="statSets"></b><span>PDFs</span></div>
+      <div class="stat"><b id="statDays"></b><span>Days</span></div>
     </div>
 
-    <div class="msg warn" id="warnings" hidden></div>
-
-    <p class="path">ดาวน์โหลดไฟล์ <b id="fileName2"></b> แล้ว ข้างในมีโฟลเดอร์ของแต่ละรายการและไฟล์ sortedPasscode.txt<br>ถ้าดาวน์โหลดไม่เริ่ม ให้กดปุ่ม "ดาวน์โหลดอีกครั้ง"</p>
+    <div class="msg warn" id="warnings" role="status" hidden></div>
 
     <div id="schedule"></div>
   </section>
@@ -187,51 +256,121 @@ const $ = (id) => document.getElementById(id);
 const form = $("form");
 const zipInput = $("zip");
 const drop = $("drop");
+const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+// ---- Competition ID: accept a pasted WCA link ----
+
+function competitionIdFrom(text) {
+  const match = text.match(/competitions\/([A-Za-z0-9]+)/);
+  return (match ? match[1] : text).trim();
+}
+$("competitionId").addEventListener("change", (e) => {
+  e.target.value = competitionIdFrom(e.target.value);
+});
+
+// ---- Zip file: picker and drag and drop ----
+
+const isZip = (file) => /\.zip$/i.test(file.name);
+
+function formatSize(bytes) {
+  return bytes < 1048576 ? Math.max(1, Math.round(bytes / 1024)) + " KB" : (bytes / 1048576).toFixed(1) + " MB";
+}
 
 function showFile() {
   const file = zipInput.files[0];
   drop.classList.toggle("has-file", !!file);
-  $("fileName").textContent = file ? file.name : "ลากไฟล์ .zip มาวาง หรือคลิกเพื่อเลือก";
-  $("fileHint").textContent = file ? (file.size / 1048576).toFixed(1) + " MB · คลิกเพื่อเปลี่ยนไฟล์" : "ไฟล์ zip ที่ได้จาก TNoodle";
+  $("fileName").textContent = file ? file.name : "Drop the .zip file here, or click to choose one";
+  $("fileHint").textContent = file
+    ? formatSize(file.size) + " · click to choose another file"
+    : "The zip file generated by TNoodle";
 }
-zipInput.addEventListener("change", showFile);
 
-["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => {
-  e.preventDefault();
-  drop.classList.add("over");
-}));
-["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => {
-  e.preventDefault();
-  drop.classList.remove("over");
-}));
-drop.addEventListener("drop", (e) => {
-  if (e.dataTransfer.files.length) {
-    zipInput.files = e.dataTransfer.files;
-    showFile();
+zipInput.addEventListener("change", () => {
+  const file = zipInput.files[0];
+  if (file && !isZip(file)) {
+    zipInput.value = "";
+    showError(`“${file.name}” is not a .zip file. Choose the zip file generated by TNoodle.`);
+  } else {
+    showError("");
   }
+  showFile();
 });
+
+// A file dropped outside the drop area must not make the browser open or download it.
+["dragover", "drop"].forEach((type) => window.addEventListener(type, (e) => e.preventDefault()));
+
+["dragenter", "dragover"].forEach((type) => drop.addEventListener(type, () => drop.classList.add("over")));
+["dragleave", "drop"].forEach((type) => drop.addEventListener(type, () => drop.classList.remove("over")));
+drop.addEventListener("drop", (e) => {
+  const files = e.dataTransfer.files;
+  if (!files.length) return;
+  if (files.length > 1 || !isZip(files[0])) {
+    showError("Drop one .zip file: the zip file generated by TNoodle.");
+    return;
+  }
+  zipInput.files = files;
+  zipInput.dispatchEvent(new Event("change"));
+});
+
+// ---- Submit ----
 
 function showError(text) {
   $("error").textContent = text;
   $("error").hidden = !text;
 }
 
+function setBusy(busy, status) {
+  $("submit").disabled = busy;
+  $("spinner").hidden = !busy;
+  $("submitText").textContent = busy ? "Organizing…" : "Organize scrambles";
+  $("status").textContent = status || "";
+}
+
+// post sends the form with XMLHttpRequest, because fetch cannot report upload progress.
+function post(url, body, onUploadProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url);
+    xhr.upload.addEventListener("progress", onUploadProgress);
+    xhr.addEventListener("load", () => {
+      try {
+        resolve(JSON.parse(xhr.responseText));
+      } catch {
+        resolve({ error: `The program sent an unexpected reply (HTTP ${xhr.status}). Please try again.` });
+      }
+    });
+    xhr.addEventListener("error", () => reject(new Error("network error")));
+    xhr.send(body);
+  });
+}
+
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
   showError("");
+
+  const idInput = $("competitionId");
+  idInput.value = competitionIdFrom(idInput.value);
+  if (!idInput.value) {
+    showError("Please enter the Competition ID.");
+    idInput.focus();
+    return;
+  }
   if (!zipInput.files[0]) {
-    showError("กรุณาแนบไฟล์ zip ของ scramble");
+    showError("Please attach the scramble zip file.");
+    zipInput.focus();
     return;
   }
 
-  const button = $("submit");
-  button.disabled = true;
-  button.textContent = "กำลังจัดไฟล์…";
+  setBusy(true, "Uploading the zip file…");
   $("result").hidden = true;
 
   try {
-    const res = await fetch("/api/organize", { method: "POST", body: new FormData(form) });
-    const data = await res.json();
+    const data = await post("/api/organize", new FormData(form), (p) => {
+      if (!p.lengthComputable) return;
+      $("status").textContent = p.loaded < p.total
+        ? `Uploading the zip file… ${Math.round((p.loaded / p.total) * 100)}%`
+        : "Getting the schedule from the WCA website and sorting the PDFs…";
+    });
     $("pwField").classList.toggle("attention", !!data.needPassword);
     if (data.error) {
       showError(data.error);
@@ -240,13 +379,22 @@ form.addEventListener("submit", async (e) => {
     }
     renderResult(data);
     $("download").click();
-  } catch (err) {
-    showError("ติดต่อโปรแกรมไม่ได้ ตรวจสอบว่าหน้าต่างโปรแกรมยังเปิดอยู่ (" + err.message + ")");
+  } catch {
+    showError("Could not reach the program. Make sure the Scramble Organizer window is still open, then try again.");
   } finally {
-    button.disabled = false;
-    button.textContent = "เริ่มจัดไฟล์";
+    setBusy(false);
   }
 });
+
+// ---- Result ----
+
+const dayFormat = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+function el(tag, props = {}, children = []) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
 
 function renderResult(data) {
   const r = data.result;
@@ -254,45 +402,65 @@ function renderResult(data) {
   const dates = [...new Set(events.map((e) => e.date))];
 
   $("compName").textContent = r.competitionName;
-  $("statEvents").textContent = events.length;
+  $("downloadName").textContent = data.fileName;
+  $("download").href = data.downloadUrl;
+  $("statRounds").textContent = events.length;
   $("statSets").textContent = events.reduce((n, e) => n + (e.sets || []).length, 0);
   $("statDays").textContent = dates.length;
-  $("fileName2").textContent = data.fileName;
-  $("download").href = data.downloadUrl;
 
   const warnings = r.warnings || [];
   $("warnings").hidden = !warnings.length;
   $("warnings").replaceChildren();
   if (warnings.length) {
-    $("warnings").append("คำเตือน:");
-    const ul = document.createElement("ul");
-    warnings.forEach((w) => ul.append(Object.assign(document.createElement("li"), { textContent: w })));
-    $("warnings").append(ul);
+    $("warnings").append(
+      el("strong", { textContent: "Check these before the competition" }),
+      el("ul", {}, warnings.map((w) => el("li", { textContent: w[0].toUpperCase() + w.slice(1) + "." }))),
+    );
   }
+
+  // Show where each round happens only when there is more than one place.
+  const manyVenues = new Set(events.map((e) => e.venue)).size > 1;
+  const showPlace = manyVenues || new Set(events.map((e) => e.room)).size > 1;
+  const placeOf = (e) => (manyVenues ? `${e.venue} · ${e.room}` : e.room);
 
   const schedule = $("schedule");
   schedule.replaceChildren();
-  for (const date of dates) {
-    schedule.append(Object.assign(document.createElement("h3"), { textContent: date }));
-    const table = document.createElement("table");
-    table.innerHTML = "<thead><tr><th>#</th><th>โฟลเดอร์</th><th>ห้อง</th><th>ชุด</th></tr></thead>";
-    const body = document.createElement("tbody");
-    for (const e of events.filter((e) => e.date === date)) {
-      const tr = document.createElement("tr");
-      const sets = (e.sets || []).map((s) => s.replace(/^.* Scramble Set /, "")).join(", ");
-      [[e.order, "num"], [e.folder.replace(/^\d+_/, ""), ""], [e.room, ""], [sets, "sets"]].forEach(([text, cls]) => {
-        tr.append(Object.assign(document.createElement("td"), { textContent: text, className: cls }));
-      });
-      body.append(tr);
-    }
-    table.append(body);
-    schedule.append(table);
-  }
+  dates.forEach((date, i) => {
+    schedule.append(el("h3", {}, [
+      `Day ${i + 1}`,
+      el("span", { className: "hint", textContent: dayFormat.format(new Date(date + "T00:00:00Z")) }),
+    ]));
 
-  $("result").hidden = false;
-  $("result").scrollIntoView({ behavior: "smooth", block: "start" });
+    const cols = ["num", "event", "round", "sets"].concat(showPlace ? ["place"] : []);
+    const heads = ["#", "Event", "Round", "Sets"].concat(showPlace ? [manyVenues ? "Venue · Room" : "Room"] : []);
+    const rows = events.filter((e) => e.date === date).map((e) => {
+      // FMC and MBLD have one set per attempt, so the attempt is what tells them apart.
+      const sets = e.attempt
+        ? `Attempt ${e.attempt}`
+        : (e.sets || []).map((s) => s.replace(/^.* Scramble Set /, "")).join(", ");
+      const event = el("td", { className: "event" }, [e.event]);
+      if (showPlace) event.append(el("span", { className: "place-inline hint", textContent: placeOf(e) }));
+      const cells = [
+        el("td", { className: "num", textContent: e.order }),
+        event,
+        el("td", { className: "round", textContent: `Round ${e.round}` }),
+        el("td", { className: "sets", textContent: sets }),
+      ];
+      if (showPlace) cells.push(el("td", { className: "place", textContent: placeOf(e) }));
+      return el("tr", { title: "Folder: " + e.folder }, cells);
+    });
+
+    schedule.append(el("table", {}, [
+      el("thead", {}, [el("tr", {}, heads.map((h, i) => el("th", { textContent: h, scope: "col", className: cols[i] })))]),
+      el("tbody", {}, rows),
+    ]));
+  });
+
+  const result = $("result");
+  result.hidden = false;
+  result.scrollIntoView({ behavior: reduceMotion.matches ? "auto" : "smooth", block: "start" });
+  result.focus({ preventScroll: true });
 }
-
 </script>
 </body>
 </html>
