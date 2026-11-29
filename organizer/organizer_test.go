@@ -345,18 +345,18 @@ func TestRun(t *testing.T) {
 	}
 
 	wantEvents := []EventResult{
-		{Order: 1, Date: "2026-03-01", Venue: "Main Venue", Room: "Main Room", Folder: "1_2x2x2_r1",
+		{Order: 1, Date: "2026-03-01", Venue: "Main Venue", Room: "Main Room", Event: "2x2x2", Round: 1, Folder: "1_2x2x2_r1",
 			Sets: []string{"2x2x2 Round 1 Scramble Set A"}},
-		{Order: 2, Date: "2026-03-01", Venue: "Main Venue", Room: "Main Room", Folder: "2_3x3x3_r1",
+		{Order: 2, Date: "2026-03-01", Venue: "Main Venue", Room: "Main Room", Event: "3x3x3", Round: 1, Folder: "2_3x3x3_r1",
 			Sets: []string{"3x3x3 Round 1 Scramble Set A", "3x3x3 Round 1 Scramble Set B"}},
-		{Order: 3, Date: "2026-03-02", Venue: "Main Venue", Room: "Main Room", Folder: "3_3x3x3 Fewest Moves_r1_a1",
+		{Order: 3, Date: "2026-03-02", Venue: "Main Venue", Room: "Main Room", Event: "3x3x3 Fewest Moves", Round: 1, Attempt: 1, Folder: "3_3x3x3 Fewest Moves_r1_a1",
 			Sets: []string{"3x3x3 Fewest Moves Round 1 Scramble Set A Attempt 1"}},
 	}
 	if !reflect.DeepEqual(result.Events, wantEvents) {
 		t.Errorf("events =\n%+v\nwant\n%+v", result.Events, wantEvents)
 	}
 
-	wantWarnings := []string{`no passcode found for "3x3x3 Fewest Moves Round 1 Scramble Set A Attempt 1"`}
+	wantWarnings := []string{`no passcode found for "3x3x3 Fewest Moves Round 1 Scramble Set A Attempt 1": its line in sortedPasscode.txt is blank, so this PDF cannot be opened until you find its passcode`}
 	if !reflect.DeepEqual(result.Warnings, wantWarnings) {
 		t.Errorf("warnings = %q, want %q", result.Warnings, wantWarnings)
 	}

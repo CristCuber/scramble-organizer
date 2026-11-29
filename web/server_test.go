@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"scramble-organizer/organizer"
+
+	yzip "github.com/yeka/zip"
 )
 
 func TestHandleIndex(t *testing.T) {
@@ -72,21 +74,21 @@ func TestSameOrigin(t *testing.T) {
 	}
 }
 
-func TestThaiError(t *testing.T) {
+func TestUserError(t *testing.T) {
 	tests := []struct {
 		err  error
 		want string
 	}{
-		{organizer.ErrPasswordRequired, "มีรหัสผ่าน"},
-		{fmt.Errorf("wrap: %w", organizer.ErrWrongPassword), "รหัสผ่าน zip ไม่ถูกต้อง"},
+		{organizer.ErrPasswordRequired, "password-protected"},
+		{fmt.Errorf("wrap: %w", organizer.ErrWrongPassword), "password is incorrect"},
 		{organizer.ErrCompetitionNotFound, `"MyComp"`},
-		{fmt.Errorf("%w: x", organizer.ErrZipMismatch), "ไม่ใช่ของการแข่งขันนี้"},
-		{&http.MaxBytesError{Limit: 1}, "ไฟล์ใหญ่เกินไป"},
-		{errors.New("boom"), "เกิดข้อผิดพลาด: boom"},
+		{fmt.Errorf("%w: x", organizer.ErrZipMismatch), "not for this competition"},
+		{&http.MaxBytesError{Limit: 1 << 30}, "too large (the limit is 1024 MB)"},
+		{errors.New("boom"), "Something went wrong: boom"},
 	}
 	for _, tt := range tests {
-		if got := thaiError(tt.err, "MyComp"); !strings.Contains(got, tt.want) {
-			t.Errorf("thaiError(%v) = %q, want it to contain %q", tt.err, got, tt.want)
+		if got := userError(tt.err, "MyComp"); !strings.Contains(got, tt.want) {
+			t.Errorf("userError(%v) = %q, want it to contain %q", tt.err, got, tt.want)
 		}
 	}
 }
@@ -204,6 +206,15 @@ func TestHandleOrganizeSuccess(t *testing.T) {
 	if resp.Result == nil || len(resp.Result.Events) != 1 {
 		t.Fatalf("result = %+v", resp.Result)
 	}
+	// The page reads these fields by name to build its schedule table.
+	for _, field := range []string{`"event":"3x3x3"`, `"round":1`, `"folder":"1_3x3x3_r1"`} {
+		if !strings.Contains(rec.Body.String(), field) {
+			t.Errorf("response JSON lacks %s: %s", field, rec.Body.String())
+		}
+	}
+	if strings.Contains(rec.Body.String(), `"attempt"`) {
+		t.Errorf("attempt should be left out for a non-attempt event: %s", rec.Body.String())
+	}
 	if resp.Result.OutDir != "" || resp.Result.PasscodeFile != "" {
 		t.Error("server paths should not be sent to the page")
 	}
@@ -233,6 +244,48 @@ func TestHandleOrganizeCompetitionNotFound(t *testing.T) {
 	rec := postOrganize(t, s, map[string]string{"competitionId": "Nope2026"}, scrambleZip(t, "Test Open 2026"))
 	resp := decode(t, rec)
 	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(resp.Error, "Nope2026") || resp.NeedPassword {
+		t.Errorf("status = %d, resp = %+v", rec.Code, resp)
+	}
+}
+
+func TestHandleOrganizePassword(t *testing.T) {
+	fakeWCA(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(testCompetition())
+	})
+	s := &server{}
+	zipData := encryptedScrambleZip(t, "Test Open 2026", "secret")
+
+	tests := []struct {
+		password  string
+		wantCode  int
+		wantError string // empty: success
+	}{
+		{"", http.StatusUnprocessableEntity, "password-protected"},
+		{"wrong", http.StatusUnprocessableEntity, "password is incorrect"},
+		{"secret", http.StatusOK, ""},
+	}
+	for _, tt := range tests {
+		rec := postOrganize(t, s, map[string]string{"competitionId": "TestOpen2026", "password": tt.password}, zipData)
+		resp := decode(t, rec)
+		if rec.Code != tt.wantCode || !strings.Contains(resp.Error, tt.wantError) {
+			t.Errorf("password %q: status = %d, resp = %+v", tt.password, rec.Code, resp)
+		}
+		// needPassword makes the page highlight the password field.
+		if wantNeed := tt.wantError != ""; resp.NeedPassword != wantNeed {
+			t.Errorf("password %q: needPassword = %v, want %v", tt.password, resp.NeedPassword, wantNeed)
+		}
+	}
+}
+
+func TestHandleOrganizeTooLarge(t *testing.T) {
+	orig := maxUploadBytes
+	maxUploadBytes = 1024
+	t.Cleanup(func() { maxUploadBytes = orig })
+	s := &server{}
+
+	rec := postOrganize(t, s, map[string]string{"competitionId": "X"}, bytes.Repeat([]byte("z"), 4096))
+	resp := decode(t, rec)
+	if rec.Code != http.StatusRequestEntityTooLarge || !strings.Contains(resp.Error, "too large") {
 		t.Errorf("status = %d, resp = %+v", rec.Code, resp)
 	}
 }
@@ -296,6 +349,30 @@ func scrambleZip(t *testing.T, name string) []byte {
 		name + "/" + name + " - Computer Display PDFs.zip":                   string(display),
 		name + "/" + name + " - Computer Display PDF Passcodes - SECRET.txt": "3x3x3 Round 1 Scramble Set A: p333a\n",
 	})
+}
+
+// encryptedScrambleZip is scrambleZip with every entry AES-encrypted with password.
+func encryptedScrambleZip(t *testing.T, name, password string) []byte {
+	t.Helper()
+	display := zipFiles(t, map[string]string{"3x3x3 Round 1 Scramble Set A.pdf": "pdf A"})
+	files := map[string]string{
+		name + "/" + name + " - Computer Display PDFs.zip":                   string(display),
+		name + "/" + name + " - Computer Display PDF Passcodes - SECRET.txt": "3x3x3 Round 1 Scramble Set A: p333a\n",
+	}
+
+	var buf bytes.Buffer
+	zw := yzip.NewWriter(&buf)
+	for entry, data := range files {
+		w, err := zw.Encrypt(entry, password, yzip.AES256Encryption)
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.WriteString(w, data)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
 }
 
 func zipFiles(t *testing.T, files map[string]string) []byte {

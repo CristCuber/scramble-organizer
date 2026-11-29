@@ -55,12 +55,15 @@ type Result struct {
 
 // EventResult is one scheduled event folder.
 type EventResult struct {
-	Order  int      `json:"order"`
-	Date   string   `json:"date"`
-	Venue  string   `json:"venue"`
-	Room   string   `json:"room"`
-	Folder string   `json:"folder"`
-	Sets   []string `json:"sets"` // scramble set names moved into the folder
+	Order   int      `json:"order"`
+	Date    string   `json:"date"`
+	Venue   string   `json:"venue"`
+	Room    string   `json:"room"`
+	Event   string   `json:"event"` // full event name, e.g. "3x3x3 One-Handed"
+	Round   int      `json:"round"`
+	Attempt int      `json:"attempt,omitempty"` // only for attempt-based events (FMC, MBLD)
+	Folder  string   `json:"folder"`
+	Sets    []string `json:"sets"` // scramble set names moved into the folder
 }
 
 // Run sorts the computer-display PDFs of opts.ZipPath into
@@ -247,11 +250,14 @@ func writeOutput(events []EventDetail, passcodes map[string]string, displayDir s
 		}
 
 		er := EventResult{
-			Order:  i + 1,
-			Date:   date,
-			Venue:  event.EventVenue,
-			Room:   event.EventRoom,
-			Folder: strconv.Itoa(i+1) + "_" + event.folderName(),
+			Order:   i + 1,
+			Date:    date,
+			Venue:   event.EventVenue,
+			Room:    event.EventRoom,
+			Event:   event.EventName,
+			Round:   event.EventRound,
+			Attempt: event.EventAttempt,
+			Folder:  strconv.Itoa(i+1) + "_" + event.folderName(),
 		}
 		eventDir := filepath.Join(result.OutDir, er.Venue, er.Room, date, er.Folder)
 		if err := os.MkdirAll(eventDir, os.ModePerm); err != nil {
@@ -267,7 +273,7 @@ func writeOutput(events []EventDetail, passcodes map[string]string, displayDir s
 
 			passcode, ok := passcodes[set.name]
 			if !ok {
-				result.Warnings = append(result.Warnings, fmt.Sprintf("no passcode found for %q", set.name))
+				result.Warnings = append(result.Warnings, fmt.Sprintf("no passcode found for %q: its line in %s is blank, so this PDF cannot be opened until you find its passcode", set.name, passcodeOut))
 			}
 			fmt.Fprintf(w, "%s: %s\n", set.label, passcode)
 		}

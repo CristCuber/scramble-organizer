@@ -28,7 +28,8 @@ import (
 //go:embed index.html
 var indexHTML []byte
 
-const maxUploadBytes = 1 << 30 // 1 GiB
+// maxUploadBytes is a variable so tests can lower it.
+var maxUploadBytes int64 = 1 << 30 // 1 GiB
 
 type server struct {
 	mu     sync.Mutex
@@ -99,18 +100,23 @@ func (s *server) handleOrganize(w http.ResponseWriter, r *http.Request) {
 
 	upload, _, err := r.FormFile("zip")
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, organizeResponse{Error: "กรุณาแนบไฟล์ zip ของ scramble"})
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeJSON(w, http.StatusRequestEntityTooLarge, organizeResponse{Error: userError(err, competitionID)})
+			return
+		}
+		writeJSON(w, http.StatusBadRequest, organizeResponse{Error: "Please attach the scramble zip file."})
 		return
 	}
 	defer upload.Close()
 	if competitionID == "" {
-		writeJSON(w, http.StatusBadRequest, organizeResponse{Error: "กรุณาใส่ Competition ID"})
+		writeJSON(w, http.StatusBadRequest, organizeResponse{Error: "Please enter the Competition ID."})
 		return
 	}
 
 	zipPath, err := saveTemp(upload)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, organizeResponse{Error: "บันทึกไฟล์ที่แนบไม่ได้: " + err.Error()})
+		writeJSON(w, http.StatusInternalServerError, organizeResponse{Error: "Could not save the uploaded file: " + err.Error()})
 		return
 	}
 	defer os.Remove(zipPath)
@@ -118,7 +124,7 @@ func (s *server) handleOrganize(w http.ResponseWriter, r *http.Request) {
 	// Sort into a temporary folder, then hand the browser a zip of it.
 	workDir, err := os.MkdirTemp("", "scramble-output-")
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, organizeResponse{Error: "สร้างโฟลเดอร์ชั่วคราวไม่ได้: " + err.Error()})
+		writeJSON(w, http.StatusInternalServerError, organizeResponse{Error: "Could not create a temporary folder: " + err.Error()})
 		return
 	}
 	defer os.RemoveAll(workDir)
@@ -132,7 +138,7 @@ func (s *server) handleOrganize(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		writeJSON(w, http.StatusUnprocessableEntity, organizeResponse{
-			Error:        thaiError(err, competitionID),
+			Error:        userError(err, competitionID),
 			NeedPassword: errors.Is(err, organizer.ErrPasswordRequired) || errors.Is(err, organizer.ErrWrongPassword),
 		})
 		return
@@ -140,7 +146,7 @@ func (s *server) handleOrganize(w http.ResponseWriter, r *http.Request) {
 
 	data, err := zipDir(outDir)
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, organizeResponse{Error: "สร้างไฟล์ zip ผลลัพธ์ไม่ได้: " + err.Error()})
+		writeJSON(w, http.StatusInternalServerError, organizeResponse{Error: "Could not create the result zip: " + err.Error()})
 		return
 	}
 
@@ -168,7 +174,7 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 
 	if d == nil || r.URL.Query().Get("token") != d.token {
-		http.Error(w, "ไม่พบไฟล์ กรุณากดเริ่มจัดไฟล์ใหม่อีกครั้ง", http.StatusNotFound)
+		http.Error(w, "File not found. Please organize the scrambles again.", http.StatusNotFound)
 		return
 	}
 
@@ -240,22 +246,23 @@ func (s *server) sameOrigin(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func thaiError(err error, competitionID string) string {
+// userError turns an organizer error into a message for the page.
+func userError(err error, competitionID string) string {
 	switch {
 	case errors.Is(err, organizer.ErrPasswordRequired):
-		return "ไฟล์ zip นี้มีรหัสผ่าน กรุณาใส่รหัสผ่านแล้วกดเริ่มอีกครั้ง"
+		return "This zip file is password-protected. Enter its password and try again."
 	case errors.Is(err, organizer.ErrWrongPassword):
-		return "รหัสผ่าน zip ไม่ถูกต้อง"
+		return "The zip password is incorrect."
 	case errors.Is(err, organizer.ErrCompetitionNotFound):
-		return fmt.Sprintf("ไม่พบการแข่งขัน %q บนเว็บ WCA กรุณาตรวจสอบ Competition ID", competitionID)
+		return fmt.Sprintf("Competition %q was not found on the WCA website. Check the Competition ID.", competitionID)
 	case errors.Is(err, organizer.ErrZipMismatch):
-		return "ไฟล์ zip นี้ไม่ใช่ของการแข่งขันนี้ หรือไม่มีไฟล์ Computer Display PDFs (" + err.Error() + ")"
+		return "This zip file is not for this competition, or it has no Computer Display PDFs (" + err.Error() + ")."
 	}
 	var maxErr *http.MaxBytesError
 	if errors.As(err, &maxErr) {
-		return "ไฟล์ใหญ่เกินไป"
+		return fmt.Sprintf("The file is too large (the limit is %d MB).", maxErr.Limit>>20)
 	}
-	return "เกิดข้อผิดพลาด: " + err.Error()
+	return "Something went wrong: " + err.Error()
 }
 
 func saveTemp(src io.Reader) (string, error) {
