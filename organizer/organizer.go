@@ -25,6 +25,10 @@ const (
 
 	// passcodeHeader starts Result.Passcodes. core.js in the wca-scramble-checklist.github.io repo reads this format: change both together.
 	passcodeHeader = "Scramble checklist v1: "
+
+	// TNoodle's file names, after the competition's name.
+	displayZipSuffix = " - Computer Display PDFs.zip"
+	passcodeSuffix   = " - Computer Display PDF Passcodes - SECRET.txt"
 )
 
 // wcaClient calls the WCA website. The timeout covers the whole reply, so a bad connection cannot hang the program.
@@ -120,8 +124,12 @@ func Run(opts Options) (*Result, error) {
 	}
 	defer os.RemoveAll(extractDir)
 
-	displayZipName := competition.CompetitionName + " - Computer Display PDFs.zip"
-	passcodeName := competition.CompetitionName + " - Computer Display PDF Passcodes - SECRET.txt"
+	title, err := findZipTitle(opts.ZipPath, competition)
+	if err != nil {
+		return nil, err
+	}
+	displayZipName := title + displayZipSuffix
+	passcodeName := title + passcodeSuffix
 
 	if err := extractFiles(opts.ZipPath, extractDir, opts.Password, displayZipName, passcodeName); err != nil {
 		return nil, err
@@ -460,6 +468,45 @@ func getWCIF(competitionID string) (WCACompetition, error) {
 	}
 
 	return competition, nil
+}
+
+// findZipTitle returns the competition name that the file names in zipPath start with.
+// That is the short name when the competition was selected in TNoodle, or
+// the name typed there by hand, which may be the full one.
+func findZipTitle(zipPath string, competition WCACompetition) (string, error) {
+	r, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return "", err
+	}
+	defer r.Close()
+
+	files := make(map[string]bool, len(r.File))
+	for _, f := range r.File {
+		files[filepath.Base(f.Name)] = true
+	}
+
+	var tried []string
+	for _, name := range []string{competition.ShortName, competition.CompetitionName} {
+		title := tnoodleFileName(name)
+		if title == "" {
+			continue
+		}
+		if files[title+displayZipSuffix] {
+			return title, nil
+		}
+		tried = append(tried, strconv.Quote(title+displayZipSuffix))
+	}
+	return "", fmt.Errorf("%w: %s not found in it", ErrZipMismatch, strings.Join(tried, " or "))
+}
+
+// tnoodleFileName drops the characters that TNoodle leaves out of its file names.
+func tnoodleFileName(name string) string {
+	return strings.Map(func(r rune) rune {
+		if strings.ContainsRune(`\/:*?"<>|`, r) {
+			return -1
+		}
+		return r
+	}, name)
 }
 
 // extractFiles copies the named entries of zipPath (wherever they sit inside it) into destDir.

@@ -432,6 +432,41 @@ func TestRun(t *testing.T) {
 	}
 }
 
+// TNoodle names its files after the short name, or after the name typed in it by hand.
+func TestRunZipTitles(t *testing.T) {
+	const name, shortName = "Mall's Test: Open 2026", "Test: Open 2026"
+	tests := []struct {
+		title string // in the zip's file names
+		want  error
+	}{
+		{"Test Open 2026", nil},        // short name, without the ":"
+		{"Mall's Test Open 2026", nil}, // full name, without the ":"
+		{"Other Open 2026", ErrZipMismatch},
+	}
+	for _, tt := range tests {
+		t.Run(tt.title, func(t *testing.T) {
+			// Serve the WCA's own field names, so that a wrong JSON tag fails too.
+			schedule, err := json.Marshal(testCompetition().Schedule)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fakeWCA(t, func(w http.ResponseWriter, r *http.Request) {
+				json.NewEncoder(w).Encode(map[string]any{"name": name, "shortName": shortName, "schedule": json.RawMessage(schedule)})
+			})
+			dir := t.TempDir()
+			zipPath := writeScrambleZip(t, filepath.Join(dir, "in.zip"), tt.title, "")
+
+			result, err := Run(Options{CompetitionID: "X", ZipPath: zipPath, OutDir: filepath.Join(dir, "out")})
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("err = %v, want %v", err, tt.want)
+			}
+			if err == nil && (result.CompetitionName != name || len(result.Events) != 3) {
+				t.Errorf("name = %q, %d events; want the full name and 3 events", result.CompetitionName, len(result.Events))
+			}
+		})
+	}
+}
+
 func TestRunUnsafePlaceNames(t *testing.T) {
 	comp := testCompetition()
 	comp.Schedule.Venues[0].VenueName = "Mall: Floor 2"

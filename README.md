@@ -66,7 +66,7 @@ The program asks for the Competition ID, and for the zip password if there is on
 |---|---|
 | Could not reach the WCA website | Check the internet connection. The program gives up after 30 seconds. |
 | Competition was not found | Check the Competition ID. |
-| Zip file is not for this competition | Check that the zip and the Competition ID belong together. The competition name in the zip must match the WCA website. |
+| Zip file is not for this competition | Check that the zip and the Competition ID belong together. The files in the zip must start with the short name or the full name that the competition has on the WCA website. |
 | `moving "… Scramble Set C.pdf"` … no such file | The schedule has more groups than the zip has scramble sets. Correct the schedule, or generate the scrambles again. |
 | Scramble sets that match no group (warning) | The zip has more sets than the schedule has groups. The extra PDFs are left out of the result. |
 
