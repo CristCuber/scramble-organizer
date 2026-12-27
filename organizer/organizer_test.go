@@ -368,8 +368,8 @@ func TestRun(t *testing.T) {
 		}
 	}
 
-	// checklist/core.test.mjs reads the same file, so the phone page and this program agree on the format.
-	assertFile(t, filepath.Join("..", "checklist", "testdata", "passcodes.txt"), result.Passcodes)
+	// core.test.mjs in the wca-scramble-checklist.github.io repo reads a copy of this file. Update both when the format changes.
+	assertFile(t, filepath.Join("testdata", "passcodes.txt"), result.Passcodes)
 
 	// The passcodes must not be written next to the PDFs.
 	filepath.WalkDir(outDir, func(path string, d fs.DirEntry, err error) error {

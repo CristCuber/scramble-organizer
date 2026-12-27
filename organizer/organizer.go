@@ -23,7 +23,7 @@ const (
 	wcifURL    = "https://www.worldcubeassociation.org/api/v0/competitions/%s/wcif/public"
 	dateLayout = "2006-01-02"
 
-	// passcodeHeader starts Result.Passcodes. checklist/core.js reads this format: change both together.
+	// passcodeHeader starts Result.Passcodes. core.js in the wca-scramble-checklist.github.io repo reads this format: change both together.
 	passcodeHeader = "Scramble checklist v1: "
 )
 
