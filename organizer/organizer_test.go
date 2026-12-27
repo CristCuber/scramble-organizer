@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -268,9 +269,13 @@ func TestExtractFiles(t *testing.T) {
 	})
 
 	t.Run("encrypted, wrong password", func(t *testing.T) {
-		err := extractFiles(secret, t.TempDir(), "nope", "wanted.txt")
-		if !errors.Is(err, ErrWrongPassword) {
-			t.Errorf("err = %v, want ErrWrongPassword", err)
+		// Each password garbles the data in its own way, so one is not enough.
+		for i := 0; i < 100; i++ {
+			password := fmt.Sprint("nope", i)
+			err := extractFiles(secret, t.TempDir(), password, "wanted.txt")
+			if !errors.Is(err, ErrWrongPassword) {
+				t.Errorf("password %q: err = %v, want ErrWrongPassword", password, err)
+			}
 		}
 	})
 
@@ -737,7 +742,8 @@ func zipBytes(t *testing.T, password string, files map[string][]byte) []byte {
 		var w interface{ Write([]byte) (int, error) }
 		var err error
 		if password != "" {
-			w, err = zw.Encrypt(name, password, zip.AES256Encryption)
+			// TNoodle's own method. A wrong password then shows up as garbled data, not as an error of its own.
+			w, err = zw.Encrypt(name, password, zip.StandardEncryption)
 		} else {
 			w, err = zw.Create(name)
 		}

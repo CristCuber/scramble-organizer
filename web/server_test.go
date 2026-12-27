@@ -427,7 +427,7 @@ func scrambleZip(t *testing.T, name string) []byte {
 	})
 }
 
-// encryptedScrambleZip is scrambleZip with every entry AES-encrypted with password.
+// encryptedScrambleZip is scrambleZip with every entry encrypted with password, by the method TNoodle uses.
 func encryptedScrambleZip(t *testing.T, name, password string) []byte {
 	t.Helper()
 	display := zipFiles(t, map[string]string{"3x3x3 Round 1 Scramble Set A.pdf": "pdf A"})
@@ -439,7 +439,7 @@ func encryptedScrambleZip(t *testing.T, name, password string) []byte {
 	var buf bytes.Buffer
 	zw := yzip.NewWriter(&buf)
 	for entry, data := range files {
-		w, err := zw.Encrypt(entry, password, yzip.AES256Encryption)
+		w, err := zw.Encrypt(entry, password, yzip.StandardEncryption)
 		if err != nil {
 			t.Fatal(err)
 		}

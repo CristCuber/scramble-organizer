@@ -75,8 +75,9 @@ The round in the name is the one in the backup zip. Any set can stand in for any
 
 **After the competition**
 
-- Keep both zips. If you used a backup set, upload the JSON files of both zips on the competition's Upload Scrambles page, match the whole set to the round where you used it, and raise the round's number of scramble sets.
-- This follows from the source code of the WCA website and has not been tried with a real competition. Ask the WCA Results Team if you are not sure.
+- Keep both zips as they are. The JSON file is in the `Interchange` folder of each zip.
+- If you used backup scrambles, add them to a copy of the main zip's JSON file, in the round and group where you used them. Then upload that one file on the competition's Upload Scrambles page.
+- Do this before the first upload. The WCA website skips a file with the same `version` and `generationDate` as an earlier upload, so if you already uploaded the unedited file, delete it there first. This last point comes from the website's source code and has not been tried.
 
 ## Use the terminal
 
@@ -112,6 +113,7 @@ The program asks for the Competition ID, and for the zip password if there is on
 | Zip file is not for this competition | Check that the zip and the Competition ID belong together. The files in the zip must start with the short name or the full name that the competition has on the WCA website. |
 | `moving "… Scramble Set C.pdf"` … no such file | The schedule has more groups than the zip has scramble sets. Correct the schedule, or generate the scrambles again. |
 | Scramble sets that match no group (warning) | The zip has more sets than the schedule has groups. The extra PDFs are left out of the result. |
+| The zip password is incorrect | Type the password again. If you are sure that it is right, the zip may be damaged: copy it again from where TNoodle saved it. |
 | The backup zip holds the same scrambles | You chose the same zip twice, or a copy of it. Generate another one in TNoodle. |
 | The password does not open the backup zip | Generate the backup zip again with the same password as the main zip. |
 | No backup sets for: … | The backup zip has nothing for these events. The checklist shows no Backup button for them. |
