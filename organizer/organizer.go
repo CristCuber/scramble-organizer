@@ -20,10 +20,15 @@ import (
 )
 
 const (
-	wcifURL     = "https://www.worldcubeassociation.org/api/v0/competitions/%s/wcif/public"
-	dateLayout  = "2006-01-02"
-	passcodeOut = "sortedPasscode.txt"
+	wcifURL    = "https://www.worldcubeassociation.org/api/v0/competitions/%s/wcif/public"
+	dateLayout = "2006-01-02"
+
+	// passcodeHeader starts Result.Passcodes. core.js in the wca-scramble-checklist.github.io repo reads this format: change both together.
+	passcodeHeader = "Scramble checklist v1: "
 )
+
+// wcaClient calls the WCA website. The timeout covers the whole reply, so a bad connection cannot hang the program.
+var wcaClient = &http.Client{Timeout: 30 * time.Second}
 
 var (
 	// ErrPasswordRequired means the scramble zip is encrypted and no password was given.
@@ -34,6 +39,10 @@ var (
 	ErrCompetitionNotFound = errors.New("competition not found on the WCA website")
 	// ErrZipMismatch means the zip lacks the files TNoodle makes for this competition.
 	ErrZipMismatch = errors.New("the zip does not belong to this competition")
+	// ErrWCAUnreachable means the WCA website did not answer: no internet, or too slow.
+	ErrWCAUnreachable = errors.New("could not reach the WCA website")
+	// ErrOutputNotEmpty means OutDir already holds files, which would mix with the new ones.
+	ErrOutputNotEmpty = errors.New("the output folder already has files in it")
 )
 
 // Options describes one organizing run.
@@ -41,16 +50,19 @@ type Options struct {
 	CompetitionID string // WCA competition id, e.g. "PinklaoCubingMaster2026"
 	ZipPath       string // TNoodle scramble zip
 	Password      string // only needed when the zip is encrypted
-	OutDir        string // folder that receives the sorted PDFs and sortedPasscode.txt
+	OutDir        string // folder that receives the sorted PDFs; it must be empty or not exist yet
 }
 
 // Result summarises what Run produced.
 type Result struct {
 	CompetitionName string        `json:"competitionName"`
 	OutDir          string        `json:"outDir"`
-	PasscodeFile    string        `json:"passcodeFile"`
 	Events          []EventResult `json:"events"`
 	Warnings        []string      `json:"warnings"`
+
+	// Passcodes lists the secret passcodes in schedule order, as text for the phone checklist.
+	// Run keeps it in memory only, so that it never sits next to the PDFs by accident.
+	Passcodes string `json:"-"`
 }
 
 // EventResult is one scheduled event folder.
@@ -67,9 +79,17 @@ type EventResult struct {
 }
 
 // Run sorts the computer-display PDFs of opts.ZipPath into
-// OutDir/<venue>/<room>/<date>/<order>_<event>_r<round> and writes the
-// passcodes in schedule order to OutDir/sortedPasscode.txt.
+// OutDir/<venue>/<room>/<date>/<order>_<event>_r<round> and returns the
+// passcodes in schedule order in Result.Passcodes. A failed run leaves OutDir as it was.
 func Run(opts Options) (*Result, error) {
+	outDir, err := filepath.Abs(opts.OutDir)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkEmpty(outDir); err != nil {
+		return nil, err
+	}
+
 	encrypted, err := isZipEncrypted(opts.ZipPath)
 	if err != nil {
 		return nil, fmt.Errorf("opening scramble zip: %w", err)
@@ -88,11 +108,7 @@ func Run(opts Options) (*Result, error) {
 		return nil, err
 	}
 
-	outDir, err := filepath.Abs(opts.OutDir)
-	if err != nil {
-		return nil, err
-	}
-	if err := os.MkdirAll(outDir, os.ModePerm); err != nil {
+	if err := os.MkdirAll(filepath.Dir(outDir), os.ModePerm); err != nil {
 		return nil, err
 	}
 
@@ -124,12 +140,49 @@ func Run(opts Options) (*Result, error) {
 	result := &Result{
 		CompetitionName: competition.CompetitionName,
 		OutDir:          outDir,
-		PasscodeFile:    filepath.Join(outDir, passcodeOut),
 	}
-	if err := writeOutput(events, passcodes, displayDir, result); err != nil {
+	sortedDir := filepath.Join(extractDir, "sorted")
+	if err := writeOutput(events, passcodes, displayDir, sortedDir, result); err != nil {
+		return nil, err
+	}
+	if err := moveContents(sortedDir, outDir); err != nil {
 		return nil, err
 	}
 	return result, nil
+}
+
+// checkEmpty returns ErrOutputNotEmpty when dir holds anything but Finder's .DS_Store.
+func checkEmpty(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Name() != ".DS_Store" {
+			return fmt.Errorf("%w: %s", ErrOutputNotEmpty, dir)
+		}
+	}
+	return nil
+}
+
+// moveContents moves everything in srcDir into destDir, on the same drive.
+func moveContents(srcDir, destDir string) error {
+	if err := os.MkdirAll(srcDir, os.ModePerm); err != nil { // missing when the schedule has no events
+		return err
+	}
+	if err := os.MkdirAll(destDir, os.ModePerm); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(srcDir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if err := os.Rename(filepath.Join(srcDir, entry.Name()), filepath.Join(destDir, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // buildEventDetails turns the schedule's event activities into EventDetails sorted by start time.
@@ -230,25 +283,14 @@ func readPasscodes(path string) (map[string]string, error) {
 	return passcodes, scanner.Err()
 }
 
-// writeOutput moves every event's PDFs into its folder under result.OutDir and
-// writes the passcodes, grouped by date, in schedule order.
-func writeOutput(events []EventDetail, passcodes map[string]string, displayDir string, result *Result) error {
-	file, err := os.Create(result.PasscodeFile)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-
-	w := bufio.NewWriter(file)
-	currentDate := ""
+// writeOutput moves every event's PDFs into its folder under sortedDir and
+// lists the passcodes, grouped by scheduled round, in result.Passcodes.
+func writeOutput(events []EventDetail, passcodes map[string]string, displayDir, sortedDir string, result *Result) error {
+	var list strings.Builder
+	fmt.Fprintf(&list, "%s%s\n", passcodeHeader, oneLine(result.CompetitionName))
 
 	for i, event := range events {
 		date := event.EventStartTime.Format(dateLayout)
-		if date != currentDate {
-			currentDate = date
-			fmt.Fprintln(w, date)
-		}
-
 		er := EventResult{
 			Order:   i + 1,
 			Date:    date,
@@ -259,12 +301,16 @@ func writeOutput(events []EventDetail, passcodes map[string]string, displayDir s
 			Attempt: event.EventAttempt,
 			Folder:  strconv.Itoa(i+1) + "_" + event.folderName(),
 		}
-		eventDir := filepath.Join(result.OutDir, er.Venue, er.Room, date, er.Folder)
+		eventDir := filepath.Join(sortedDir, safeFolderName(er.Venue), safeFolderName(er.Room), date, er.Folder)
 		if err := os.MkdirAll(eventDir, os.ModePerm); err != nil {
 			return err
 		}
 
-		for _, set := range event.scrambleSets() {
+		sets := event.scrambleSets()
+		if len(sets) > 0 {
+			fmt.Fprintf(&list, "\n%s | %s | %s\n", event.EventStartTime.Format(dateLayout+" 15:04"), oneLine(er.Venue), oneLine(er.Room))
+		}
+		for _, set := range sets {
 			fileName := set.name + ".pdf"
 			if err := os.Rename(filepath.Join(displayDir, fileName), filepath.Join(eventDir, fileName)); err != nil {
 				return fmt.Errorf("moving %q: %w", fileName, err)
@@ -273,9 +319,9 @@ func writeOutput(events []EventDetail, passcodes map[string]string, displayDir s
 
 			passcode, ok := passcodes[set.name]
 			if !ok {
-				result.Warnings = append(result.Warnings, fmt.Sprintf("no passcode found for %q: its line in %s is blank, so this PDF cannot be opened until you find its passcode", set.name, passcodeOut))
+				result.Warnings = append(result.Warnings, fmt.Sprintf("no passcode found for %q, so this PDF cannot be opened until you find its passcode", set.name))
 			}
-			fmt.Fprintf(w, "%s: %s\n", set.label, passcode)
+			fmt.Fprintf(&list, "%s: %s\n", set.label, passcode)
 		}
 
 		result.Events = append(result.Events, er)
@@ -286,12 +332,29 @@ func writeOutput(events []EventDetail, passcodes map[string]string, displayDir s
 		return err
 	}
 	result.Warnings = append(result.Warnings, missing...)
+	result.Passcodes = list.String()
+	return nil
+}
 
-	// bufio.Writer keeps the first write error and returns it from Flush.
-	if err := w.Flush(); err != nil {
-		return err
+// safeFolderName makes a venue or room name usable as one folder name on macOS and Windows.
+func safeFolderName(name string) string {
+	name = strings.Map(func(r rune) rune {
+		if r < ' ' || strings.ContainsRune(`<>:"/\|?*`, r) {
+			return '-'
+		}
+		return r
+	}, name)
+	// Windows drops dots and spaces at the end of a folder name. This also turns ".." into "".
+	name = strings.TrimRight(strings.TrimSpace(name), ". ")
+	if name == "" {
+		return "_"
 	}
-	return file.Close()
+	return name
+}
+
+// oneLine keeps a venue, room or competition name from breaking the passcode list's format.
+func oneLine(name string) string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(name, "|", "/")), " ")
 }
 
 // leftOutWarnings reports rounds without groups and the PDFs still in displayDir
@@ -375,9 +438,9 @@ func leftOutList(sets []string) string {
 func getWCIF(competitionID string) (WCACompetition, error) {
 	var competition WCACompetition
 
-	resp, err := http.Get(fmt.Sprintf(wcifURL, url.PathEscape(competitionID)))
+	resp, err := wcaClient.Get(fmt.Sprintf(wcifURL, url.PathEscape(competitionID)))
 	if err != nil {
-		return competition, fmt.Errorf("calling WCIF API: %w", err)
+		return competition, fmt.Errorf("%w: %v", ErrWCAUnreachable, err)
 	}
 	defer resp.Body.Close()
 
@@ -388,7 +451,11 @@ func getWCIF(competitionID string) (WCACompetition, error) {
 		return competition, fmt.Errorf("WCIF API returned %s for competition %q", resp.Status, competitionID)
 	}
 
-	if err := json.NewDecoder(resp.Body).Decode(&competition); err != nil {
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return competition, fmt.Errorf("%w: %v", ErrWCAUnreachable, err)
+	}
+	if err := json.Unmarshal(body, &competition); err != nil {
 		return competition, fmt.Errorf("decoding WCIF: %w", err)
 	}
 

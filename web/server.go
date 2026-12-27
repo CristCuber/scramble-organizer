@@ -33,7 +33,7 @@ var maxUploadBytes int64 = 1 << 30 // 1 GiB
 
 type server struct {
 	mu     sync.Mutex
-	latest *download // the newest result, kept in memory only: it holds the secret passcodes
+	latest *download // the newest result, kept in memory only: PDFs, without passcodes
 }
 
 // download is a finished result waiting for the browser to fetch it.
@@ -84,6 +84,7 @@ type organizeResponse struct {
 	Result       *organizer.Result `json:"result,omitempty"`
 	DownloadURL  string            `json:"downloadUrl,omitempty"`
 	FileName     string            `json:"fileName,omitempty"`
+	Passcodes    string            `json:"passcodes,omitempty"` // secret: for the page's copy button, never in the zip
 	Error        string            `json:"error,omitempty"`
 	NeedPassword bool              `json:"needPassword,omitempty"`
 }
@@ -159,12 +160,13 @@ func (s *server) handleOrganize(w http.ResponseWriter, r *http.Request) {
 	s.latest = d
 	s.mu.Unlock()
 
-	// The paths point into the deleted temporary folder; the page does not need them.
-	result.OutDir, result.PasscodeFile = "", ""
+	// The path points into the deleted temporary folder; the page does not need it.
+	result.OutDir = ""
 	writeJSON(w, http.StatusOK, organizeResponse{
 		Result:      result,
 		DownloadURL: "/api/download?token=" + d.token,
 		FileName:    d.fileName,
+		Passcodes:   result.Passcodes,
 	})
 }
 
@@ -257,6 +259,8 @@ func userError(err error, competitionID string) string {
 		return fmt.Sprintf("Competition %q was not found on the WCA website. Check the Competition ID.", competitionID)
 	case errors.Is(err, organizer.ErrZipMismatch):
 		return "This zip file is not for this competition, or it has no Computer Display PDFs (" + err.Error() + ")."
+	case errors.Is(err, organizer.ErrWCAUnreachable):
+		return "Could not reach the WCA website to get the schedule. Check the internet connection, then try again."
 	}
 	var maxErr *http.MaxBytesError
 	if errors.As(err, &maxErr) {
@@ -281,6 +285,7 @@ func saveTemp(src io.Reader) (string, error) {
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store") // the browser must not keep the passcodes on disk
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
 }

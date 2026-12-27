@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -62,14 +63,31 @@ func TestGetAlphabetFromOrder(t *testing.T) {
 	}
 }
 
+func TestSafeFolderName(t *testing.T) {
+	tests := []struct{ name, want string }{
+		{"Main Room", "Main Room"},
+		{"ห้องประชุม 1", "ห้องประชุม 1"},
+		{"Hall A/B", "Hall A-B"},
+		{`Floor 2: "Blue" \ <x>|y?*`, "Floor 2- -Blue- - -x--y--"},
+		{"Mall Co., Ltd. ", "Mall Co., Ltd"},
+		{"..", "_"},
+		{"", "_"},
+	}
+	for _, tt := range tests {
+		if got := safeFolderName(tt.name); got != tt.want {
+			t.Errorf("safeFolderName(%q) = %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
 func TestEventDetailFolderNameAndSets(t *testing.T) {
 	groups := EventDetail{EventCode: "333", EventName: "3x3x3", EventRound: 2, EventGroups: []string{"A", "B"}}
 	if got := groups.folderName(); got != "3x3x3_r2" {
 		t.Errorf("folderName = %q", got)
 	}
 	wantSets := []scrambleSet{
-		{name: "3x3x3 Round 2 Scramble Set A", label: "3x3x3 Round2 Set(A)"},
-		{name: "3x3x3 Round 2 Scramble Set B", label: "3x3x3 Round2 Set(B)"},
+		{name: "3x3x3 Round 2 Scramble Set A", label: "3x3x3 Round 2 Set A"},
+		{name: "3x3x3 Round 2 Scramble Set B", label: "3x3x3 Round 2 Set B"},
 	}
 	if got := groups.scrambleSets(); !reflect.DeepEqual(got, wantSets) {
 		t.Errorf("scrambleSets = %+v, want %+v", got, wantSets)
@@ -86,7 +104,7 @@ func TestEventDetailFolderNameAndSets(t *testing.T) {
 		}
 		want := []scrambleSet{{
 			name:  name + " Round 1 Scramble Set A Attempt 3",
-			label: name + " Round1 Attempt3",
+			label: name + " Round 1 Attempt 3",
 		}}
 		if got := attempt.scrambleSets(); !reflect.DeepEqual(got, want) {
 			t.Errorf("scrambleSets = %+v, want %+v", got, want)
@@ -325,6 +343,33 @@ func TestGetWCIF(t *testing.T) {
 			t.Errorf("err = %v", err)
 		}
 	})
+
+	t.Run("no answer in time", func(t *testing.T) {
+		setWCATimeout(t, 50*time.Millisecond)
+		fakeWCA(t, func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
+		if _, err := getWCIF("X"); !errors.Is(err, ErrWCAUnreachable) {
+			t.Errorf("err = %v, want ErrWCAUnreachable", err)
+		}
+	})
+
+	t.Run("reply stops halfway", func(t *testing.T) {
+		setWCATimeout(t, 200*time.Millisecond)
+		fakeWCA(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte(`{"name":`))
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+		})
+		if _, err := getWCIF("X"); !errors.Is(err, ErrWCAUnreachable) {
+			t.Errorf("err = %v, want ErrWCAUnreachable", err)
+		}
+	})
+}
+
+func setWCATimeout(t *testing.T, d time.Duration) {
+	t.Helper()
+	orig := wcaClient.Timeout
+	wcaClient.Timeout = d
+	t.Cleanup(func() { wcaClient.Timeout = orig })
 }
 
 // ---- Run end to end ----
@@ -356,7 +401,7 @@ func TestRun(t *testing.T) {
 		t.Errorf("events =\n%+v\nwant\n%+v", result.Events, wantEvents)
 	}
 
-	wantWarnings := []string{`no passcode found for "3x3x3 Fewest Moves Round 1 Scramble Set A Attempt 1": its line in sortedPasscode.txt is blank, so this PDF cannot be opened until you find its passcode`}
+	wantWarnings := []string{`no passcode found for "3x3x3 Fewest Moves Round 1 Scramble Set A Attempt 1", so this PDF cannot be opened until you find its passcode`}
 	if !reflect.DeepEqual(result.Warnings, wantWarnings) {
 		t.Errorf("warnings = %q, want %q", result.Warnings, wantWarnings)
 	}
@@ -367,18 +412,71 @@ func TestRun(t *testing.T) {
 		}
 	}
 
-	assertFile(t, result.PasscodeFile, "2026-03-01\n"+
-		"2x2x2 Round1 Set(A): p222a\n"+
-		"3x3x3 Round1 Set(A): p333a\n"+
-		"3x3x3 Round1 Set(B): p333b\n"+
-		"2026-03-02\n"+
-		"3x3x3 Fewest Moves Round1 Attempt1: \n")
+	// core.test.mjs in the wca-scramble-checklist.github.io repo reads a copy of this file. Update both when the format changes.
+	assertFile(t, filepath.Join("testdata", "passcodes.txt"), result.Passcodes)
+
+	// The passcodes must not be written next to the PDFs.
+	filepath.WalkDir(outDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			t.Error(err)
+		} else if !d.IsDir() && filepath.Ext(path) != ".pdf" {
+			t.Errorf("unexpected file in the output: %s", path)
+		}
+		return nil
+	})
 
 	// The extracted secrets must not be left behind next to the output.
 	leftovers, _ := filepath.Glob(filepath.Join(dir, "extracted_files_*"))
 	if len(leftovers) != 0 {
 		t.Errorf("temporary extract folder left behind: %v", leftovers)
 	}
+}
+
+func TestRunUnsafePlaceNames(t *testing.T) {
+	comp := testCompetition()
+	comp.Schedule.Venues[0].VenueName = "Mall: Floor 2"
+	comp.Schedule.Venues[0].Rooms[0].RoomName = "Hall A/B"
+	serveCompetition(t, comp)
+	dir := t.TempDir()
+	zipPath := writeScrambleZip(t, filepath.Join(dir, "in.zip"), "Test Open 2026", "")
+	outDir := filepath.Join(dir, "out")
+
+	result, err := Run(Options{CompetitionID: "TestOpen2026", ZipPath: zipPath, OutDir: outDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertFile(t, filepath.Join(outDir, "Mall- Floor 2", "Hall A-B", "2026-03-01", "1_2x2x2_r1", "2x2x2 Round 1 Scramble Set A.pdf"), "pdf:2x2x2 Round 1 Scramble Set A")
+	// Only the folders change: the page still shows the real names.
+	if ev := result.Events[0]; ev.Venue != "Mall: Floor 2" || ev.Room != "Hall A/B" {
+		t.Errorf("venue, room = %q, %q", ev.Venue, ev.Room)
+	}
+}
+
+func TestRunOutputNotEmpty(t *testing.T) {
+	serveCompetition(t, testCompetition())
+	dir := t.TempDir()
+	opts := Options{
+		CompetitionID: "TestOpen2026",
+		ZipPath:       writeScrambleZip(t, filepath.Join(dir, "in.zip"), "Test Open 2026", ""),
+		OutDir:        filepath.Join(dir, "out"),
+	}
+
+	// Finder leaves this file in any folder that it has shown.
+	if err := os.MkdirAll(opts.OutDir, os.ModePerm); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(opts.OutDir, ".DS_Store"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run(opts); err != nil {
+		t.Fatalf("folder with only .DS_Store: %v", err)
+	}
+
+	if _, err := Run(opts); !errors.Is(err, ErrOutputNotEmpty) || !strings.Contains(err.Error(), opts.OutDir) {
+		t.Errorf("second run: err = %v, want ErrOutputNotEmpty with the folder", err)
+	}
+	set := "2x2x2 Round 1 Scramble Set A"
+	assertFile(t, filepath.Join(opts.OutDir, "Main Venue", "Main Room", "2026-03-01", "1_2x2x2_r1", set+".pdf"), "pdf:"+set)
 }
 
 func TestRunLeftOutWarnings(t *testing.T) {
@@ -515,9 +613,14 @@ func TestRunErrors(t *testing.T) {
 		act.ChildActivities = append(act.ChildActivities, Activity{ActivityCode: "333-r1-g3"})
 		serveCompetition(t, comp)
 		zipPath := writeScrambleZip(t, filepath.Join(dir, "short.zip"), "Test Open 2026", "")
-		_, err := Run(Options{CompetitionID: "TestOpen2026", ZipPath: zipPath, OutDir: filepath.Join(dir, "out2")})
+		outDir := filepath.Join(dir, "out2")
+		_, err := Run(Options{CompetitionID: "TestOpen2026", ZipPath: zipPath, OutDir: outDir})
 		if err == nil || !strings.Contains(err.Error(), "3x3x3 Round 1 Scramble Set C.pdf") {
 			t.Errorf("err = %v", err)
+		}
+		// Half a result would look complete, and would block the next run.
+		if _, err := os.Stat(outDir); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("a failed run left the output folder behind (err = %v)", err)
 		}
 	})
 }

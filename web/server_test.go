@@ -83,6 +83,7 @@ func TestUserError(t *testing.T) {
 		{fmt.Errorf("wrap: %w", organizer.ErrWrongPassword), "password is incorrect"},
 		{organizer.ErrCompetitionNotFound, `"MyComp"`},
 		{fmt.Errorf("%w: x", organizer.ErrZipMismatch), "not for this competition"},
+		{fmt.Errorf("%w: x", organizer.ErrWCAUnreachable), "Check the internet connection"},
 		{&http.MaxBytesError{Limit: 1 << 30}, "too large (the limit is 1024 MB)"},
 		{errors.New("boom"), "Something went wrong: boom"},
 	}
@@ -215,8 +216,14 @@ func TestHandleOrganizeSuccess(t *testing.T) {
 	if strings.Contains(rec.Body.String(), `"attempt"`) {
 		t.Errorf("attempt should be left out for a non-attempt event: %s", rec.Body.String())
 	}
-	if resp.Result.OutDir != "" || resp.Result.PasscodeFile != "" {
+	if resp.Result.OutDir != "" {
 		t.Error("server paths should not be sent to the page")
+	}
+	if want := "Scramble checklist v1: Test Open 2026\n\n2026-03-01 09:00 | Main Venue | Main Room\n3x3x3 Round 1 Set A: p333a\n"; resp.Passcodes != want {
+		t.Errorf("passcodes = %q, want %q", resp.Passcodes, want)
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store for a reply with passcodes", got)
 	}
 	if !strings.HasPrefix(resp.DownloadURL, "/api/download?token=") {
 		t.Fatalf("downloadUrl = %q", resp.DownloadURL)
@@ -230,7 +237,6 @@ func TestHandleOrganizeSuccess(t *testing.T) {
 	got := readZip(t, dl.Body.Bytes())
 	want := map[string]string{
 		"Main Venue/Main Room/2026-03-01/1_3x3x3_r1/3x3x3 Round 1 Scramble Set A.pdf": "pdf A",
-		"sortedPasscode.txt": "2026-03-01\n3x3x3 Round1 Set(A): p333a\n",
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("download contents = %v, want %v", got, want)

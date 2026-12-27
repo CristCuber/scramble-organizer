@@ -82,7 +82,7 @@ type EventDetail struct {
 // scrambleSet is one computer-display PDF of an event.
 type scrambleSet struct {
 	name  string // PDF file name without ".pdf", as written in the passcode file
-	label string // line label in sortedPasscode.txt
+	label string // line label in the passcode list, e.g. "3x3x3 Round 1 Set A"
 }
 
 // isAttemptBased reports whether the event is scheduled per attempt (one set A each) instead of per group.
@@ -107,7 +107,7 @@ func (e EventDetail) scrambleSets() []scrambleSet {
 	if e.isAttemptBased() {
 		return []scrambleSet{{
 			name:  fmt.Sprintf("%s Scramble Set A Attempt %d", e.roundName(), e.EventAttempt),
-			label: fmt.Sprintf("%s Round%d Attempt%d", e.EventName, e.EventRound, e.EventAttempt),
+			label: fmt.Sprintf("%s Attempt %d", e.roundName(), e.EventAttempt),
 		}}
 	}
 
@@ -115,7 +115,7 @@ func (e EventDetail) scrambleSets() []scrambleSet {
 	for _, group := range e.EventGroups {
 		sets = append(sets, scrambleSet{
 			name:  fmt.Sprintf("%s Scramble Set %s", e.roundName(), group),
-			label: fmt.Sprintf("%s Round%d Set(%s)", e.EventName, e.EventRound, group),
+			label: fmt.Sprintf("%s Set %s", e.roundName(), group),
 		})
 	}
 	return sets

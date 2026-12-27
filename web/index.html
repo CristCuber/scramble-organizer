@@ -156,8 +156,16 @@
   .done-head h2 { margin: 0; font-size: 19px; }
   .badge { display: inline-block; background: var(--ok-bg); color: var(--ok-text); border-radius: 999px; padding: 2px 10px; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
   .badge.warn { background: var(--warn-bg); color: var(--warn-text); }
-  .notice { margin: 16px 0 0; }
-  .notice .hint { display: block; font-size: 14px; margin-top: 2px; }
+  .steps { display: grid; gap: 12px; margin: 20px 0 0; padding: 0; list-style: none; }
+  .steps li { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .steps strong { display: block; }
+  .steps p { margin: 2px 0 0; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+  .steps .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+  .steps .actions + p { margin-top: 10px; }
+  button.solid { background: var(--button); color: #fff; }
+  button.solid:hover { background: var(--button-hover); }
+  button.quiet { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--field-line); }
+  .steps button:disabled { opacity: .55; cursor: default; }
   .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 20px 0; }
   .stat { border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
   .stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
@@ -196,7 +204,7 @@
 <body>
 <main>
   <h1>Scramble Organizer</h1>
-  <p class="sub">Sorts the TNoodle Computer Display PDFs into folders by the competition schedule, lists their passcodes in schedule order, and downloads the result as a zip file.</p>
+  <p class="sub">Sorts the TNoodle Computer Display PDFs into folders by the competition schedule, downloads the result as a zip file, and hands the passcodes to your phone.</p>
 
   <form id="form" class="card" autocomplete="off" novalidate>
     <div class="field">
@@ -236,10 +244,25 @@
       <a class="button" id="download" download>Download again</a>
     </div>
 
-    <p class="notice">
-      Downloaded <b id="downloadName"></b>
-      <span class="hint">It holds one folder per round and sortedPasscode.txt. If the download did not start, click “Download again”.</span>
-    </p>
+    <ol class="steps">
+      <li>
+        <strong>1. PDFs for this computer</strong>
+        <p>Downloaded <b id="downloadName"></b>. It holds the locked PDFs only, no passcodes. If the download did not start, click “Download again”.</p>
+      </li>
+      <li>
+        <strong>2. Passcodes for your phone</strong>
+        <p>Copy them here, then paste them in the checklist on your iPhone. Do this before scramblers use this computer.</p>
+        <div class="actions">
+          <button type="button" class="solid" id="copyCodes">Copy passcodes</button>
+          <button type="button" class="quiet" id="clearCodes" disabled>I pasted them: clear from this page</button>
+        </div>
+        <p id="codesStatus" role="status"></p>
+      </li>
+      <li>
+        <strong>3. Before scramblers use this computer</strong>
+        <p>Move the TNoodle zip off this computer: it holds the passcodes too. If you use a clipboard history, delete them there. Then close this page and the program.</p>
+      </li>
+    </ol>
 
     <div class="stats">
       <div class="stat"><b id="statRounds"></b><span>Rounds</span></div>
@@ -363,6 +386,7 @@ form.addEventListener("submit", async (e) => {
     return;
   }
 
+  setPasscodes("");
   setBusy(true, "Uploading the zip file…");
   $("result").hidden = true;
 
@@ -388,6 +412,42 @@ form.addEventListener("submit", async (e) => {
   }
 });
 
+// ---- Passcodes: kept in this page only until they are on the phone ----
+
+let passcodes = "";
+
+function setPasscodes(text) {
+  passcodes = text;
+  $("copyCodes").disabled = !text;
+  $("copyCodes").textContent = "Copy passcodes";
+  $("clearCodes").disabled = true;
+  $("codesStatus").textContent = "";
+}
+
+$("copyCodes").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(passcodes);
+    $("copyCodes").textContent = "Copy again";
+    $("codesStatus").textContent = "Copied. Paste them on your phone now.";
+    $("clearCodes").disabled = false;
+  } catch {
+    $("codesStatus").textContent = "The browser did not allow the copy. Click the page once, then try again.";
+  }
+});
+
+$("clearCodes").addEventListener("click", async () => {
+  let cleared = true;
+  try {
+    await navigator.clipboard.writeText(" ");
+  } catch {
+    cleared = false;
+  }
+  setPasscodes("");
+  $("codesStatus").textContent = cleared
+    ? "Cleared from this page and the clipboard. To copy them again, organize the scrambles again."
+    : "Cleared from this page, but not from the clipboard: copy any other text to replace it.";
+});
+
 // ---- Result ----
 
 const dayFormat = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -406,6 +466,7 @@ function renderResult(data) {
   $("compName").textContent = r.competitionName;
   $("downloadName").textContent = data.fileName;
   $("download").href = data.downloadUrl;
+  setPasscodes(data.passcodes || "");
   $("statRounds").textContent = events.length;
   $("statSets").textContent = events.reduce((n, e) => n + (e.sets || []).length, 0);
   $("statDays").textContent = dates.length;
