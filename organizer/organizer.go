@@ -2,6 +2,7 @@ package organizer
 
 import (
 	"bufio"
+	"compress/flate"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -673,7 +674,14 @@ func extractEntry(f *zip.File, dest string) error {
 	return dst.Close()
 }
 
+// isPasswordError reports whether an error from an encrypted entry means a wrong password.
+// TNoodle's encryption cannot tell: a wrong password only gives garbled data, which then
+// fails to decompress. A damaged zip looks the same, but a wrong password is far more likely.
 func isPasswordError(err error) bool {
+	var garbled flate.CorruptInputError
+	if errors.As(err, &garbled) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return true
+	}
 	for _, target := range []error{zip.ErrPassword, zip.ErrChecksum, zip.ErrAuthentication, zip.ErrDecryption} {
 		if errors.Is(err, target) {
 			return true
