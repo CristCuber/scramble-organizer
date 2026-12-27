@@ -12,6 +12,9 @@ import (
 // OutputDirName is the folder, next to the executable, that receives the sorted scrambles.
 const OutputDirName = "scramble"
 
+// BackupDirName is the folder, next to the executable, that receives the backup scrambles.
+const BackupDirName = "scramble BACKUP"
+
 // passcodeFileName is the passcode list that the terminal version leaves in the output folder.
 const passcodeFileName = "sortedPasscode.txt"
 
@@ -26,7 +29,8 @@ func ExeDir() (string, error) {
 
 // RunCLI asks for the competition id in the terminal and organizes the zip
 // given as zipPath, or "<competition name>.zip" next to the executable when zipPath is empty.
-func RunCLI(zipPath string) error {
+// backupZipPath is an optional second zip with spare sets.
+func RunCLI(zipPath, backupZipPath string) error {
 	exeDir, err := ExeDir()
 	if err != nil {
 		return err
@@ -37,6 +41,8 @@ func RunCLI(zipPath string) error {
 		CompetitionID: prompt(stdin, "Enter competition id: "),
 		ZipPath:       zipPath,
 		OutDir:        filepath.Join(exeDir, OutputDirName),
+		BackupZipPath: backupZipPath,
+		BackupOutDir:  filepath.Join(exeDir, BackupDirName),
 	}
 
 	if opts.ZipPath == "" {
@@ -69,9 +75,28 @@ func RunCLI(zipPath string) error {
 		fmt.Println("Warning:", w)
 	}
 	fmt.Printf("Sorted %d events into %s\n", len(result.Events), result.OutDir)
+	if b := result.Backup; b != nil {
+		printBackup(b)
+	}
 	fmt.Println("Passcodes are in", passcodeFile)
 	fmt.Println("Move that file off this computer before scramblers use it.")
 	return nil
+}
+
+// printBackup says what the backup zip holds, so that the user can see that it is the right one.
+func printBackup(b *BackupResult) {
+	fmt.Printf("Backup zip: %q", b.Name)
+	if b.Generated != "" {
+		fmt.Printf(", generated %s", b.Generated)
+	}
+	fmt.Println(". Check that its scrambles were never used.")
+	for _, event := range b.Events {
+		fmt.Printf("  %s: %d\n", event.Event, event.Sets)
+	}
+	if len(b.Missing) > 0 {
+		fmt.Println("Warning: no backup sets for:", strings.Join(b.Missing, ", "))
+	}
+	fmt.Println("Backup PDFs are in", b.OutDir)
 }
 
 func prompt(scanner *bufio.Scanner, message string) string {

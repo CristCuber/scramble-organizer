@@ -25,6 +25,14 @@ const (
 
 	// passcodeHeader starts Result.Passcodes. core.js in the wca-scramble-checklist.github.io repo reads this format: change both together.
 	passcodeHeader = "Scramble checklist v1: "
+	// A list with backup sets has its own version, so that an older checklist refuses it.
+	// Its backup sets follow the backupHeader line.
+	passcodeHeaderWithBackup = "Scramble checklist v2: "
+	backupHeader             = "Backup sets | "
+
+	// TNoodle's file names, after the competition's name.
+	displayZipSuffix = " - Computer Display PDFs.zip"
+	passcodeSuffix   = " - Computer Display PDF Passcodes - SECRET.txt"
 )
 
 // wcaClient calls the WCA website. The timeout covers the whole reply, so a bad connection cannot hang the program.
@@ -51,6 +59,11 @@ type Options struct {
 	ZipPath       string // TNoodle scramble zip
 	Password      string // only needed when the zip is encrypted
 	OutDir        string // folder that receives the sorted PDFs; it must be empty or not exist yet
+
+	// BackupZipPath is an optional second TNoodle zip with spare sets. It can be made for
+	// any competition or by hand, but must have the same password as the main zip.
+	BackupZipPath string
+	BackupOutDir  string // folder that receives the backup PDFs, with the same rule as OutDir
 }
 
 // Result summarises what Run produced.
@@ -59,6 +72,7 @@ type Result struct {
 	OutDir          string        `json:"outDir"`
 	Events          []EventResult `json:"events"`
 	Warnings        []string      `json:"warnings"`
+	Backup          *BackupResult `json:"backup,omitempty"` // nil without a backup zip
 
 	// Passcodes lists the secret passcodes in schedule order, as text for the phone checklist.
 	// Run keeps it in memory only, so that it never sits next to the PDFs by accident.
@@ -80,22 +94,28 @@ type EventResult struct {
 
 // Run sorts the computer-display PDFs of opts.ZipPath into
 // OutDir/<venue>/<room>/<date>/<order>_<event>_r<round> and returns the
-// passcodes in schedule order in Result.Passcodes. A failed run leaves OutDir as it was.
+// passcodes in schedule order in Result.Passcodes. With opts.BackupZipPath it
+// also sorts that zip into BackupOutDir/<event>. A failed run leaves both folders as they were.
 func Run(opts Options) (*Result, error) {
-	outDir, err := filepath.Abs(opts.OutDir)
+	outDir, err := prepareOutDir(opts.OutDir)
 	if err != nil {
 		return nil, err
 	}
-	if err := checkEmpty(outDir); err != nil {
-		return nil, err
+	hasBackup := opts.BackupZipPath != ""
+	var backupOutDir string
+	if hasBackup {
+		if backupOutDir, err = prepareOutDir(opts.BackupOutDir); err != nil {
+			return nil, err
+		}
 	}
 
-	encrypted, err := isZipEncrypted(opts.ZipPath)
-	if err != nil {
-		return nil, fmt.Errorf("opening scramble zip: %w", err)
+	if err := checkPassword(opts.ZipPath, opts.Password); err != nil {
+		return nil, err
 	}
-	if encrypted && opts.Password == "" {
-		return nil, ErrPasswordRequired
+	if hasBackup {
+		if err := checkPassword(opts.BackupZipPath, opts.Password); err != nil {
+			return nil, &BackupError{err}
+		}
 	}
 
 	competition, err := getWCIF(opts.CompetitionID)
@@ -120,19 +140,11 @@ func Run(opts Options) (*Result, error) {
 	}
 	defer os.RemoveAll(extractDir)
 
-	displayZipName := competition.CompetitionName + " - Computer Display PDFs.zip"
-	passcodeName := competition.CompetitionName + " - Computer Display PDF Passcodes - SECRET.txt"
-
-	if err := extractFiles(opts.ZipPath, extractDir, opts.Password, displayZipName, passcodeName); err != nil {
+	title, err := findZipTitle(opts.ZipPath, competition)
+	if err != nil {
 		return nil, err
 	}
-
-	displayDir := filepath.Join(extractDir, "scramble_display")
-	if err := extractAll(filepath.Join(extractDir, displayZipName), displayDir); err != nil {
-		return nil, err
-	}
-
-	passcodes, err := readPasscodes(filepath.Join(extractDir, passcodeName))
+	zipped, err := unpackZip(opts.ZipPath, title, opts.Password, filepath.Join(extractDir, "main"))
 	if err != nil {
 		return nil, err
 	}
@@ -142,13 +154,91 @@ func Run(opts Options) (*Result, error) {
 		OutDir:          outDir,
 	}
 	sortedDir := filepath.Join(extractDir, "sorted")
-	if err := writeOutput(events, passcodes, displayDir, sortedDir, result); err != nil {
+	if err := writeOutput(events, zipped.passcodes, zipped.displayDir, sortedDir, result); err != nil {
 		return nil, err
 	}
+
+	sortedBackupDir := filepath.Join(extractDir, "sorted_backup")
+	if hasBackup {
+		title, err := findBackupTitle(opts.BackupZipPath)
+		if err != nil {
+			return nil, &BackupError{err}
+		}
+		backup, err := unpackZip(opts.BackupZipPath, title, opts.Password, filepath.Join(extractDir, "backup"))
+		if err != nil {
+			return nil, &BackupError{err}
+		}
+		if sharesPasscode(zipped.passcodes, backup.passcodes) {
+			return nil, &BackupError{ErrSameScrambles}
+		}
+		result.Backup = &BackupResult{
+			Name:      title,
+			Generated: readGenerated(opts.BackupZipPath, title, opts.Password),
+			OutDir:    backupOutDir,
+		}
+		if err := sortBackup(events, backup, sortedBackupDir, result); err != nil {
+			return nil, &BackupError{err}
+		}
+	}
+
 	if err := moveContents(sortedDir, outDir); err != nil {
 		return nil, err
 	}
+	if hasBackup {
+		if err := moveContents(sortedBackupDir, backupOutDir); err != nil {
+			return nil, err
+		}
+	}
 	return result, nil
+}
+
+// prepareOutDir returns the absolute path of an output folder, which must be empty or missing.
+func prepareOutDir(dir string) (string, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	return abs, checkEmpty(abs)
+}
+
+// checkPassword returns ErrPasswordRequired when the zip is encrypted and there is no password.
+func checkPassword(zipPath, password string) error {
+	encrypted, err := isZipEncrypted(zipPath)
+	if err != nil {
+		return fmt.Errorf("opening scramble zip: %w", err)
+	}
+	if encrypted && password == "" {
+		return ErrPasswordRequired
+	}
+	return nil
+}
+
+// unpackedZip is what a TNoodle zip holds that the organizer needs.
+type unpackedZip struct {
+	displayDir string            // folder with the computer-display PDFs
+	passcodes  map[string]string // scramble set name -> passcode
+}
+
+// unpackZip extracts the computer-display PDFs and their passcodes into dir.
+// title is the name that the file names in the zip start with.
+func unpackZip(zipPath, title, password, dir string) (*unpackedZip, error) {
+	if err := os.MkdirAll(dir, os.ModePerm); err != nil {
+		return nil, err
+	}
+	displayZipName, passcodeName := title+displayZipSuffix, title+passcodeSuffix
+	if err := extractFiles(zipPath, dir, password, displayZipName, passcodeName); err != nil {
+		return nil, err
+	}
+
+	displayDir := filepath.Join(dir, "scramble_display")
+	if err := extractAll(filepath.Join(dir, displayZipName), displayDir); err != nil {
+		return nil, err
+	}
+	passcodes, err := readPasscodes(filepath.Join(dir, passcodeName))
+	if err != nil {
+		return nil, err
+	}
+	return &unpackedZip{displayDir, passcodes}, nil
 }
 
 // checkEmpty returns ErrOutputNotEmpty when dir holds anything but Finder's .DS_Store.
@@ -460,6 +550,45 @@ func getWCIF(competitionID string) (WCACompetition, error) {
 	}
 
 	return competition, nil
+}
+
+// findZipTitle returns the competition name that the file names in zipPath start with.
+// That is the short name when the competition was selected in TNoodle, or
+// the name typed there by hand, which may be the full one.
+func findZipTitle(zipPath string, competition WCACompetition) (string, error) {
+	r, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return "", err
+	}
+	defer r.Close()
+
+	files := make(map[string]bool, len(r.File))
+	for _, f := range r.File {
+		files[filepath.Base(f.Name)] = true
+	}
+
+	var tried []string
+	for _, name := range []string{competition.ShortName, competition.CompetitionName} {
+		title := tnoodleFileName(name)
+		if title == "" {
+			continue
+		}
+		if files[title+displayZipSuffix] {
+			return title, nil
+		}
+		tried = append(tried, strconv.Quote(title+displayZipSuffix))
+	}
+	return "", fmt.Errorf("%w: %s not found in it", ErrZipMismatch, strings.Join(tried, " or "))
+}
+
+// tnoodleFileName drops the characters that TNoodle leaves out of its file names.
+func tnoodleFileName(name string) string {
+	return strings.Map(func(r rune) rune {
+		if strings.ContainsRune(`\/:*?"<>|`, r) {
+			return -1
+		}
+		return r
+	}, name)
 }
 
 // extractFiles copies the named entries of zipPath (wherever they sit inside it) into destDir.

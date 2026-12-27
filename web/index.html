@@ -21,6 +21,8 @@
     --err-text: #b42318;
     --warn-bg: #fffaeb;
     --warn-text: #b54708;
+    --backup: #c2410c;
+    --backup-bg: #fff4ec;
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -39,6 +41,8 @@
       --err-text: #ff9a90;
       --warn-bg: #2b2210;
       --warn-text: #f5c26b;
+      --backup: #ffb083;
+      --backup-bg: #2e1d12;
     }
   }
   * { box-sizing: border-box; }
@@ -105,6 +109,10 @@
   .drop strong { color: var(--text); }
   .drop.has-file { border-style: solid; }
   .drop.has-file strong { color: var(--accent); }
+  .drop.small { padding: 14px 16px; }
+  .drop.backup.has-file { border-color: var(--backup); }
+  .drop.backup.has-file strong { color: var(--backup); }
+  .remove { background: none; color: var(--muted); padding: 6px 0; font-size: 14px; font-weight: 400; text-decoration: underline; }
   .pw.attention input { border-color: var(--warn-text); }
   button {
     font: inherit;
@@ -162,6 +170,12 @@
   .steps p { margin: 2px 0 0; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
   .steps .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
   .steps .actions + p { margin-top: 10px; }
+  .steps li.backup { border-color: var(--backup); background: var(--backup-bg); }
+  .steps dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 14px; margin: 10px 0; font-size: 14px; }
+  .steps dt { color: var(--muted); }
+  .steps dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+  .steps p.missing { color: var(--warn-text); font-weight: 600; margin-bottom: 10px; }
+  .button.backup, .button.backup:hover { background: #c2410c; }
   button.solid { background: var(--button); color: #fff; }
   button.solid:hover { background: var(--button-hover); }
   button.quiet { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--field-line); }
@@ -221,8 +235,18 @@
       <input type="file" id="zip" name="zip" accept=".zip,application/zip" class="visually-hidden" aria-labelledby="zipLabel fileName">
     </div>
 
+    <div class="field">
+      <label id="backupLabel">Backup zip file <span class="hint">Optional: any TNoodle zip with spare sets</span></label>
+      <label class="drop small backup" id="backupDrop" for="backupZip">
+        <strong id="backupName">Drop the backup .zip file here, or click to choose one</strong>
+        <span class="hint" id="backupHint">Its scrambles must never have been used</span>
+      </label>
+      <input type="file" id="backupZip" name="backupZip" accept=".zip,application/zip" class="visually-hidden" aria-labelledby="backupLabel backupName">
+      <button type="button" class="remove" id="backupRemove" hidden>Remove the backup zip</button>
+    </div>
+
     <div class="field pw" id="pwField">
-      <label for="password">Zip password <span class="hint">Only if the zip file has a password</span></label>
+      <label for="password">Zip password <span class="hint" id="pwHint">Only if the zip file has a password</span></label>
       <input type="password" id="password" name="password">
     </div>
 
@@ -249,9 +273,21 @@
         <strong>1. PDFs for this computer</strong>
         <p>Downloaded <b id="downloadName"></b>. It holds the locked PDFs only, no passcodes. If the download did not start, click “Download again”.</p>
       </li>
+      <li class="backup" id="backupStep" hidden>
+        <strong>2. Backup PDFs</strong>
+        <p>Check that this is the right zip, and that its scrambles were never used:</p>
+        <dl>
+          <dt>Name in the zip</dt><dd id="backupTitle"></dd>
+          <dt>Generated</dt><dd id="backupDate"></dd>
+          <dt>Sets</dt><dd id="backupSets"></dd>
+        </dl>
+        <p class="missing" id="backupMissing" hidden></p>
+        <p>The PDFs are in one folder per event, and every file name starts with BACKUP. Keep them apart from the main PDFs.</p>
+        <div class="actions"><a class="button backup" id="backupDownload" download>Download backup PDFs</a></div>
+      </li>
       <li>
-        <strong>2. Passcodes for your phone</strong>
-        <p>Copy them here, then paste them in the checklist on your iPhone. Do this before scramblers use this computer.</p>
+        <strong><span id="codesStep">2</span>. Passcodes for your phone</strong>
+        <p><span id="codesIntro">Copy them here</span>, then paste them in the checklist on your iPhone. Do this before scramblers use this computer.</p>
         <div class="actions">
           <button type="button" class="solid" id="copyCodes">Copy passcodes</button>
           <button type="button" class="quiet" id="clearCodes" disabled>I pasted them: clear from this page</button>
@@ -259,14 +295,14 @@
         <p id="codesStatus" role="status"></p>
       </li>
       <li>
-        <strong>3. Before scramblers use this computer</strong>
-        <p>Move the TNoodle zip off this computer: it holds the passcodes too. If you use a clipboard history, delete them there. Then close this page and the program.</p>
+        <strong><span id="lastStep">3</span>. Before scramblers use this computer</strong>
+        <p><span id="moveZip"></span> If you use a clipboard history, delete them there. Then close this page and the program.</p>
       </li>
     </ol>
 
     <div class="stats">
       <div class="stat"><b id="statRounds"></b><span>Rounds</span></div>
-      <div class="stat"><b id="statSets"></b><span>PDFs</span></div>
+      <div class="stat"><b id="statSets"></b><span id="statSetsLabel"></span></div>
       <div class="stat"><b id="statDays"></b><span>Days</span></div>
     </div>
 
@@ -279,8 +315,6 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const form = $("form");
-const zipInput = $("zip");
-const drop = $("drop");
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
 // ---- Competition ID: accept a pasted WCA link ----
@@ -293,7 +327,7 @@ $("competitionId").addEventListener("change", (e) => {
   e.target.value = competitionIdFrom(e.target.value);
 });
 
-// ---- Zip file: picker and drag and drop ----
+// ---- Zip files: picker and drag and drop ----
 
 const isZip = (file) => /\.zip$/i.test(file.name);
 
@@ -301,40 +335,52 @@ function formatSize(bytes) {
   return bytes < 1048576 ? Math.max(1, Math.round(bytes / 1024)) + " KB" : (bytes / 1048576).toFixed(1) + " MB";
 }
 
-function showFile() {
-  const file = zipInput.files[0];
-  drop.classList.toggle("has-file", !!file);
-  $("fileName").textContent = file ? file.name : "Drop the .zip file here, or click to choose one";
-  $("fileHint").textContent = file
-    ? formatSize(file.size) + " · click to choose another file"
-    : "The zip file generated by TNoodle";
+// setUpZip wires a file input, its drop area and the two texts in it. onChange runs after each change.
+function setUpZip(input, drop, name, hint, onChange = () => {}) {
+  const [emptyName, emptyHint] = [name.textContent, hint.textContent];
+
+  input.addEventListener("change", () => {
+    const wrong = input.files[0] && !isZip(input.files[0]) ? input.files[0].name : "";
+    if (wrong) input.value = "";
+    showError(wrong && `“${wrong}” is not a .zip file. Choose the zip file generated by TNoodle.`);
+
+    const file = input.files[0];
+    drop.classList.toggle("has-file", !!file);
+    name.textContent = file ? file.name : emptyName;
+    hint.textContent = file ? formatSize(file.size) + " · click to choose another file" : emptyHint;
+    onChange(file);
+  });
+
+  ["dragenter", "dragover"].forEach((type) => drop.addEventListener(type, () => drop.classList.add("over")));
+  ["dragleave", "drop"].forEach((type) => drop.addEventListener(type, () => drop.classList.remove("over")));
+  drop.addEventListener("drop", (e) => {
+    const files = e.dataTransfer.files;
+    if (!files.length) return;
+    if (files.length > 1 || !isZip(files[0])) {
+      showError("Drop one .zip file: the zip file generated by TNoodle.");
+      return;
+    }
+    input.files = files;
+    input.dispatchEvent(new Event("change"));
+  });
 }
 
-zipInput.addEventListener("change", () => {
-  const file = zipInput.files[0];
-  if (file && !isZip(file)) {
-    zipInput.value = "";
-    showError(`“${file.name}” is not a .zip file. Choose the zip file generated by TNoodle.`);
-  } else {
-    showError("");
-  }
-  showFile();
-});
-
-// A file dropped outside the drop area must not make the browser open or download it.
+// A file dropped outside the drop areas must not make the browser open or download it.
 ["dragover", "drop"].forEach((type) => window.addEventListener(type, (e) => e.preventDefault()));
 
-["dragenter", "dragover"].forEach((type) => drop.addEventListener(type, () => drop.classList.add("over")));
-["dragleave", "drop"].forEach((type) => drop.addEventListener(type, () => drop.classList.remove("over")));
-drop.addEventListener("drop", (e) => {
-  const files = e.dataTransfer.files;
-  if (!files.length) return;
-  if (files.length > 1 || !isZip(files[0])) {
-    showError("Drop one .zip file: the zip file generated by TNoodle.");
-    return;
-  }
-  zipInput.files = files;
-  zipInput.dispatchEvent(new Event("change"));
+const zipInput = $("zip");
+const backupInput = $("backupZip");
+setUpZip(zipInput, $("drop"), $("fileName"), $("fileHint"));
+setUpZip(backupInput, $("backupDrop"), $("backupName"), $("backupHint"), (file) => {
+  $("backupRemove").hidden = !file;
+  $("pwHint").textContent = file
+    ? "Only if the zip files have one. Both must have the same password"
+    : "Only if the zip file has a password";
+});
+$("backupRemove").addEventListener("click", () => {
+  backupInput.value = "";
+  backupInput.dispatchEvent(new Event("change"));
+  backupInput.focus();
 });
 
 // ---- Submit ----
@@ -458,6 +504,28 @@ function el(tag, props = {}, children = []) {
   return node;
 }
 
+// renderBackup shows the backup step and words the other steps for one or two zips.
+function renderBackup(backup, downloadUrl) {
+  $("backupStep").hidden = !backup;
+  $("codesStep").textContent = backup ? 3 : 2;
+  $("lastStep").textContent = backup ? 4 : 3;
+  $("codesIntro").textContent = backup ? "Copy the main and backup passcodes together" : "Copy them here";
+  $("moveZip").textContent = backup
+    ? "Move both TNoodle zips off this computer: they hold the passcodes too."
+    : "Move the TNoodle zip off this computer: it holds the passcodes too.";
+  $("statSetsLabel").textContent = "PDFs";
+  if (!backup) return;
+
+  const missing = backup.missing || [];
+  $("backupTitle").textContent = backup.name;
+  $("backupDate").textContent = backup.generated || "Unknown";
+  $("backupSets").textContent = backup.events.map((e) => `${e.event}: ${e.sets}`).join(" · ");
+  $("backupMissing").hidden = !missing.length;
+  $("backupMissing").textContent = "No backup sets for: " + missing.join(", ");
+  $("backupDownload").href = downloadUrl;
+  $("statSetsLabel").textContent = `PDFs, and ${backup.events.reduce((n, e) => n + e.sets, 0)} backup`;
+}
+
 function renderResult(data) {
   const r = data.result;
   const events = r.events || [];
@@ -469,6 +537,7 @@ function renderResult(data) {
   setPasscodes(data.passcodes || "");
   $("statRounds").textContent = events.length;
   $("statSets").textContent = events.reduce((n, e) => n + (e.sets || []).length, 0);
+  renderBackup(r.backup, data.backupDownloadUrl);
   $("statDays").textContent = dates.length;
 
   const warnings = r.warnings || [];

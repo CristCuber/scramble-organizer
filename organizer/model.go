@@ -7,6 +7,7 @@ import (
 
 type WCACompetition struct {
 	CompetitionName string   `json:"name"`
+	ShortName       string   `json:"shortName"` // at most 32 characters; TNoodle names its files after it
 	Events          []Event  `json:"events"`
 	Schedule        Schedule `json:"schedule"`
 }

@@ -33,7 +33,7 @@ var maxUploadBytes int64 = 1 << 30 // 1 GiB
 
 type server struct {
 	mu     sync.Mutex
-	latest *download // the newest result, kept in memory only: PDFs, without passcodes
+	latest []*download // the newest result, kept in memory only: PDFs, without passcodes
 }
 
 // download is a finished result waiting for the browser to fetch it.
@@ -81,12 +81,16 @@ func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
 }
 
 type organizeResponse struct {
-	Result       *organizer.Result `json:"result,omitempty"`
-	DownloadURL  string            `json:"downloadUrl,omitempty"`
-	FileName     string            `json:"fileName,omitempty"`
-	Passcodes    string            `json:"passcodes,omitempty"` // secret: for the page's copy button, never in the zip
-	Error        string            `json:"error,omitempty"`
-	NeedPassword bool              `json:"needPassword,omitempty"`
+	Result      *organizer.Result `json:"result,omitempty"`
+	DownloadURL string            `json:"downloadUrl,omitempty"`
+	FileName    string            `json:"fileName,omitempty"`
+	// Set only when there was a backup zip.
+	BackupDownloadURL string `json:"backupDownloadUrl,omitempty"`
+	BackupFileName    string `json:"backupFileName,omitempty"`
+
+	Passcodes    string `json:"passcodes,omitempty"` // secret: for the page's copy button, never in the zip
+	Error        string `json:"error,omitempty"`
+	NeedPassword bool   `json:"needPassword,omitempty"`
 }
 
 func (s *server) handleOrganize(w http.ResponseWriter, r *http.Request) {
@@ -122,6 +126,21 @@ func (s *server) handleOrganize(w http.ResponseWriter, r *http.Request) {
 	}
 	defer os.Remove(zipPath)
 
+	// The backup zip is optional.
+	var backupZipPath string
+	if backup, _, err := r.FormFile("backupZip"); err == nil {
+		defer backup.Close()
+		backupZipPath, err = saveTemp(backup)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, organizeResponse{Error: "Could not save the uploaded backup file: " + err.Error()})
+			return
+		}
+		defer os.Remove(backupZipPath)
+	} else if !errors.Is(err, http.ErrMissingFile) {
+		writeJSON(w, http.StatusBadRequest, organizeResponse{Error: "Could not read the backup zip file: " + err.Error()})
+		return
+	}
+
 	// Sort into a temporary folder, then hand the browser a zip of it.
 	workDir, err := os.MkdirTemp("", "scramble-output-")
 	if err != nil {
@@ -136,6 +155,8 @@ func (s *server) handleOrganize(w http.ResponseWriter, r *http.Request) {
 		ZipPath:       zipPath,
 		Password:      password,
 		OutDir:        outDir,
+		BackupZipPath: backupZipPath,
+		BackupOutDir:  filepath.Join(workDir, "backup"),
 	})
 	if err != nil {
 		writeJSON(w, http.StatusUnprocessableEntity, organizeResponse{
@@ -145,37 +166,62 @@ func (s *server) handleOrganize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	data, err := zipDir(outDir)
+	main, err := newDownload(outDir, result.CompetitionName+" - Sorted Scrambles.zip")
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, organizeResponse{Error: "Could not create the result zip: " + err.Error()})
 		return
 	}
-
-	d := &download{
-		token:    newToken(),
-		fileName: result.CompetitionName + " - Sorted Scrambles.zip",
-		data:     data,
+	downloads := []*download{main}
+	resp := organizeResponse{
+		Result:      result,
+		DownloadURL: main.url(),
+		FileName:    main.fileName,
+		Passcodes:   result.Passcodes,
 	}
+
+	if result.Backup != nil {
+		backup, err := newDownload(result.Backup.OutDir, result.CompetitionName+" - BACKUP Scrambles.zip")
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, organizeResponse{Error: "Could not create the backup zip: " + err.Error()})
+			return
+		}
+		downloads = append(downloads, backup)
+		resp.BackupDownloadURL = backup.url()
+		resp.BackupFileName = backup.fileName
+	}
+
 	s.mu.Lock()
-	s.latest = d
+	s.latest = downloads
 	s.mu.Unlock()
 
 	// The path points into the deleted temporary folder; the page does not need it.
 	result.OutDir = ""
-	writeJSON(w, http.StatusOK, organizeResponse{
-		Result:      result,
-		DownloadURL: "/api/download?token=" + d.token,
-		FileName:    d.fileName,
-		Passcodes:   result.Passcodes,
-	})
+	writeJSON(w, http.StatusOK, resp)
 }
+
+// newDownload zips dir into a download with a fresh token.
+func newDownload(dir, fileName string) (*download, error) {
+	data, err := zipDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	return &download{token: newToken(), fileName: fileName, data: data}, nil
+}
+
+func (d *download) url() string { return "/api/download?token=" + d.token }
 
 func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
-	d := s.latest
+	latest := s.latest
 	s.mu.Unlock()
 
-	if d == nil || r.URL.Query().Get("token") != d.token {
+	var d *download
+	for _, candidate := range latest {
+		if candidate.token == r.URL.Query().Get("token") {
+			d = candidate
+		}
+	}
+	if d == nil {
 		http.Error(w, "File not found. Please organize the scrambles again.", http.StatusNotFound)
 		return
 	}
@@ -250,6 +296,11 @@ func (s *server) sameOrigin(next http.HandlerFunc) http.HandlerFunc {
 
 // userError turns an organizer error into a message for the page.
 func userError(err error, competitionID string) string {
+	var backupErr *organizer.BackupError
+	if errors.As(err, &backupErr) {
+		return backupError(backupErr)
+	}
+
 	switch {
 	case errors.Is(err, organizer.ErrPasswordRequired):
 		return "This zip file is password-protected. Enter its password and try again."
@@ -267,6 +318,23 @@ func userError(err error, competitionID string) string {
 		return fmt.Sprintf("The file is too large (the limit is %d MB).", maxErr.Limit>>20)
 	}
 	return "Something went wrong: " + err.Error()
+}
+
+// backupError is userError for a problem with the backup zip.
+func backupError(err *organizer.BackupError) string {
+	switch {
+	case errors.Is(err, organizer.ErrPasswordRequired):
+		return "The backup zip is password-protected. Enter its password and try again. Both zip files must have the same password."
+	case errors.Is(err, organizer.ErrWrongPassword):
+		return "The password does not open the backup zip. Both zip files must have the same password."
+	case errors.Is(err, organizer.ErrSameScrambles):
+		return "The backup zip holds the same scrambles as the main zip. Generate another zip in TNoodle and use that one."
+	case errors.Is(err, organizer.ErrNoBackupSets):
+		return "The backup zip has no sets for the events of this competition."
+	case errors.Is(err, organizer.ErrNotTNoodleZip):
+		return "The backup zip has no Computer Display PDFs. Choose the zip file generated by TNoodle."
+	}
+	return "There is a problem with the backup zip: " + err.Err.Error()
 }
 
 func saveTemp(src io.Reader) (string, error) {
