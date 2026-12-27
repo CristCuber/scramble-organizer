@@ -155,6 +155,7 @@
   .done-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
   .done-head h2 { margin: 0; font-size: 19px; }
   .badge { display: inline-block; background: var(--ok-bg); color: var(--ok-text); border-radius: 999px; padding: 2px 10px; font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+  .badge.warn { background: var(--warn-bg); color: var(--warn-text); }
   .notice { margin: 16px 0 0; }
   .notice .hint { display: block; font-size: 14px; margin-top: 2px; }
   .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 20px 0; }
@@ -172,6 +173,7 @@
   th.sets { width: 6.5em; }
   th.place { width: 28%; }
   td.num, td.sets, td.place { color: var(--muted); }
+  td.missing { color: var(--warn-text); }
   .place-inline { display: none; font-size: 13px; }
   td.num { font-variant-numeric: tabular-nums; }
   #result:focus { outline: none; }
@@ -228,7 +230,7 @@
   <section class="card" id="result" tabindex="-1" hidden>
     <div class="done-head">
       <div>
-        <span class="badge">Done</span>
+        <span class="badge" id="badge">Done</span>
         <h2 id="compName"></h2>
       </div>
       <a class="button" id="download" download>Download again</a>
@@ -409,6 +411,8 @@ function renderResult(data) {
   $("statDays").textContent = dates.length;
 
   const warnings = r.warnings || [];
+  $("badge").textContent = warnings.length ? "Done, with warnings" : "Done";
+  $("badge").classList.toggle("warn", warnings.length > 0);
   $("warnings").hidden = !warnings.length;
   $("warnings").replaceChildren();
   if (warnings.length) {
@@ -444,7 +448,9 @@ function renderResult(data) {
         el("td", { className: "num", textContent: e.order }),
         event,
         el("td", { className: "round", textContent: `Round ${e.round}` }),
-        el("td", { className: "sets", textContent: sets }),
+        sets
+          ? el("td", { className: "sets", textContent: sets })
+          : el("td", { className: "sets missing", textContent: "No PDFs" }),
       ];
       if (showPlace) cells.push(el("td", { className: "place", textContent: placeOf(e) }));
       return el("tr", { title: "Folder: " + e.folder }, cells);
