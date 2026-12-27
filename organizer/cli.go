@@ -12,6 +12,9 @@ import (
 // OutputDirName is the folder, next to the executable, that receives the sorted scrambles.
 const OutputDirName = "scramble"
 
+// passcodeFileName is the passcode list that the terminal version leaves in the output folder.
+const passcodeFileName = "sortedPasscode.txt"
+
 // ExeDir returns the folder that holds the running executable.
 func ExeDir() (string, error) {
 	exePath, err := os.Executable()
@@ -54,10 +57,17 @@ func RunCLI(zipPath string) error {
 		return err
 	}
 
+	passcodeFile := filepath.Join(result.OutDir, passcodeFileName)
+	if err := os.WriteFile(passcodeFile, []byte(result.Passcodes), 0o600); err != nil {
+		return err
+	}
+
 	for _, w := range result.Warnings {
 		fmt.Println("Warning:", w)
 	}
 	fmt.Printf("Sorted %d events into %s\n", len(result.Events), result.OutDir)
+	fmt.Println("Passcodes are in", passcodeFile)
+	fmt.Println("Move that file off this computer before scramblers use it.")
 	return nil
 }
 

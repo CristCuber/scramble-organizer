@@ -20,9 +20,11 @@ import (
 )
 
 const (
-	wcifURL     = "https://www.worldcubeassociation.org/api/v0/competitions/%s/wcif/public"
-	dateLayout  = "2006-01-02"
-	passcodeOut = "sortedPasscode.txt"
+	wcifURL    = "https://www.worldcubeassociation.org/api/v0/competitions/%s/wcif/public"
+	dateLayout = "2006-01-02"
+
+	// passcodeHeader starts Result.Passcodes. checklist/core.js reads this format: change both together.
+	passcodeHeader = "Scramble checklist v1: "
 )
 
 var (
@@ -41,16 +43,19 @@ type Options struct {
 	CompetitionID string // WCA competition id, e.g. "PinklaoCubingMaster2026"
 	ZipPath       string // TNoodle scramble zip
 	Password      string // only needed when the zip is encrypted
-	OutDir        string // folder that receives the sorted PDFs and sortedPasscode.txt
+	OutDir        string // folder that receives the sorted PDFs
 }
 
 // Result summarises what Run produced.
 type Result struct {
 	CompetitionName string        `json:"competitionName"`
 	OutDir          string        `json:"outDir"`
-	PasscodeFile    string        `json:"passcodeFile"`
 	Events          []EventResult `json:"events"`
 	Warnings        []string      `json:"warnings"`
+
+	// Passcodes lists the secret passcodes in schedule order, as text for the phone checklist.
+	// Run keeps it in memory only, so that it never sits next to the PDFs by accident.
+	Passcodes string `json:"-"`
 }
 
 // EventResult is one scheduled event folder.
@@ -67,8 +72,8 @@ type EventResult struct {
 }
 
 // Run sorts the computer-display PDFs of opts.ZipPath into
-// OutDir/<venue>/<room>/<date>/<order>_<event>_r<round> and writes the
-// passcodes in schedule order to OutDir/sortedPasscode.txt.
+// OutDir/<venue>/<room>/<date>/<order>_<event>_r<round> and returns the
+// passcodes in schedule order in Result.Passcodes.
 func Run(opts Options) (*Result, error) {
 	encrypted, err := isZipEncrypted(opts.ZipPath)
 	if err != nil {
@@ -124,7 +129,6 @@ func Run(opts Options) (*Result, error) {
 	result := &Result{
 		CompetitionName: competition.CompetitionName,
 		OutDir:          outDir,
-		PasscodeFile:    filepath.Join(outDir, passcodeOut),
 	}
 	if err := writeOutput(events, passcodes, displayDir, result); err != nil {
 		return nil, err
@@ -231,24 +235,13 @@ func readPasscodes(path string) (map[string]string, error) {
 }
 
 // writeOutput moves every event's PDFs into its folder under result.OutDir and
-// writes the passcodes, grouped by date, in schedule order.
+// lists the passcodes, grouped by scheduled round, in result.Passcodes.
 func writeOutput(events []EventDetail, passcodes map[string]string, displayDir string, result *Result) error {
-	file, err := os.Create(result.PasscodeFile)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-
-	w := bufio.NewWriter(file)
-	currentDate := ""
+	var list strings.Builder
+	fmt.Fprintf(&list, "%s%s\n", passcodeHeader, oneLine(result.CompetitionName))
 
 	for i, event := range events {
 		date := event.EventStartTime.Format(dateLayout)
-		if date != currentDate {
-			currentDate = date
-			fmt.Fprintln(w, date)
-		}
-
 		er := EventResult{
 			Order:   i + 1,
 			Date:    date,
@@ -264,7 +257,11 @@ func writeOutput(events []EventDetail, passcodes map[string]string, displayDir s
 			return err
 		}
 
-		for _, set := range event.scrambleSets() {
+		sets := event.scrambleSets()
+		if len(sets) > 0 {
+			fmt.Fprintf(&list, "\n%s | %s | %s\n", event.EventStartTime.Format(dateLayout+" 15:04"), oneLine(er.Venue), oneLine(er.Room))
+		}
+		for _, set := range sets {
 			fileName := set.name + ".pdf"
 			if err := os.Rename(filepath.Join(displayDir, fileName), filepath.Join(eventDir, fileName)); err != nil {
 				return fmt.Errorf("moving %q: %w", fileName, err)
@@ -273,9 +270,9 @@ func writeOutput(events []EventDetail, passcodes map[string]string, displayDir s
 
 			passcode, ok := passcodes[set.name]
 			if !ok {
-				result.Warnings = append(result.Warnings, fmt.Sprintf("no passcode found for %q: its line in %s is blank, so this PDF cannot be opened until you find its passcode", set.name, passcodeOut))
+				result.Warnings = append(result.Warnings, fmt.Sprintf("no passcode found for %q, so this PDF cannot be opened until you find its passcode", set.name))
 			}
-			fmt.Fprintf(w, "%s: %s\n", set.label, passcode)
+			fmt.Fprintf(&list, "%s: %s\n", set.label, passcode)
 		}
 
 		result.Events = append(result.Events, er)
@@ -286,12 +283,13 @@ func writeOutput(events []EventDetail, passcodes map[string]string, displayDir s
 		return err
 	}
 	result.Warnings = append(result.Warnings, missing...)
+	result.Passcodes = list.String()
+	return nil
+}
 
-	// bufio.Writer keeps the first write error and returns it from Flush.
-	if err := w.Flush(); err != nil {
-		return err
-	}
-	return file.Close()
+// oneLine keeps a venue, room or competition name from breaking the passcode list's format.
+func oneLine(name string) string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(name, "|", "/")), " ")
 }
 
 // leftOutWarnings reports rounds without groups and the PDFs still in displayDir

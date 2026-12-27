@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -68,8 +69,8 @@ func TestEventDetailFolderNameAndSets(t *testing.T) {
 		t.Errorf("folderName = %q", got)
 	}
 	wantSets := []scrambleSet{
-		{name: "3x3x3 Round 2 Scramble Set A", label: "3x3x3 Round2 Set(A)"},
-		{name: "3x3x3 Round 2 Scramble Set B", label: "3x3x3 Round2 Set(B)"},
+		{name: "3x3x3 Round 2 Scramble Set A", label: "3x3x3 Round 2 Set A"},
+		{name: "3x3x3 Round 2 Scramble Set B", label: "3x3x3 Round 2 Set B"},
 	}
 	if got := groups.scrambleSets(); !reflect.DeepEqual(got, wantSets) {
 		t.Errorf("scrambleSets = %+v, want %+v", got, wantSets)
@@ -86,7 +87,7 @@ func TestEventDetailFolderNameAndSets(t *testing.T) {
 		}
 		want := []scrambleSet{{
 			name:  name + " Round 1 Scramble Set A Attempt 3",
-			label: name + " Round1 Attempt3",
+			label: name + " Round 1 Attempt 3",
 		}}
 		if got := attempt.scrambleSets(); !reflect.DeepEqual(got, want) {
 			t.Errorf("scrambleSets = %+v, want %+v", got, want)
@@ -356,7 +357,7 @@ func TestRun(t *testing.T) {
 		t.Errorf("events =\n%+v\nwant\n%+v", result.Events, wantEvents)
 	}
 
-	wantWarnings := []string{`no passcode found for "3x3x3 Fewest Moves Round 1 Scramble Set A Attempt 1": its line in sortedPasscode.txt is blank, so this PDF cannot be opened until you find its passcode`}
+	wantWarnings := []string{`no passcode found for "3x3x3 Fewest Moves Round 1 Scramble Set A Attempt 1", so this PDF cannot be opened until you find its passcode`}
 	if !reflect.DeepEqual(result.Warnings, wantWarnings) {
 		t.Errorf("warnings = %q, want %q", result.Warnings, wantWarnings)
 	}
@@ -367,12 +368,18 @@ func TestRun(t *testing.T) {
 		}
 	}
 
-	assertFile(t, result.PasscodeFile, "2026-03-01\n"+
-		"2x2x2 Round1 Set(A): p222a\n"+
-		"3x3x3 Round1 Set(A): p333a\n"+
-		"3x3x3 Round1 Set(B): p333b\n"+
-		"2026-03-02\n"+
-		"3x3x3 Fewest Moves Round1 Attempt1: \n")
+	// checklist/core.test.mjs reads the same file, so the phone page and this program agree on the format.
+	assertFile(t, filepath.Join("..", "checklist", "testdata", "passcodes.txt"), result.Passcodes)
+
+	// The passcodes must not be written next to the PDFs.
+	filepath.WalkDir(outDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			t.Error(err)
+		} else if !d.IsDir() && filepath.Ext(path) != ".pdf" {
+			t.Errorf("unexpected file in the output: %s", path)
+		}
+		return nil
+	})
 
 	// The extracted secrets must not be left behind next to the output.
 	leftovers, _ := filepath.Glob(filepath.Join(dir, "extracted_files_*"))
