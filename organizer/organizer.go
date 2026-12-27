@@ -281,11 +281,95 @@ func writeOutput(events []EventDetail, passcodes map[string]string, displayDir s
 		result.Events = append(result.Events, er)
 	}
 
+	missing, err := leftOutWarnings(events, displayDir)
+	if err != nil {
+		return err
+	}
+	result.Warnings = append(result.Warnings, missing...)
+
 	// bufio.Writer keeps the first write error and returns it from Flush.
 	if err := w.Flush(); err != nil {
 		return err
 	}
 	return file.Close()
+}
+
+// leftOutWarnings reports rounds without groups and the PDFs still in displayDir
+// once every scheduled set has been moved out of it, with one warning per round.
+func leftOutWarnings(events []EventDetail, displayDir string) ([]string, error) {
+	entries, err := os.ReadDir(displayDir)
+	if err != nil {
+		return nil, err
+	}
+
+	leftOut := make(map[string][]string) // round name -> set letters
+	for _, entry := range entries {
+		if filepath.Ext(entry.Name()) != ".pdf" {
+			continue
+		}
+		round, set, ok := strings.Cut(strings.TrimSuffix(entry.Name(), ".pdf"), " Scramble Set ")
+		if ok {
+			leftOut[round] = append(leftOut[round], set)
+		} else {
+			leftOut[round] = nil // not a TNoodle name: report the file name itself
+		}
+	}
+
+	hasSets := make(map[string]bool)
+	for _, event := range events {
+		if len(event.scrambleSets()) > 0 {
+			hasSets[event.roundName()] = true
+		}
+	}
+
+	var warnings []string
+	reported := make(map[string]bool)
+	for _, event := range events {
+		round := event.roundName()
+
+		// The round is also held elsewhere, with groups: only this room lacks them.
+		if hasSets[round] && len(event.scrambleSets()) == 0 {
+			warnings = append(warnings, fmt.Sprintf("%s has no groups in room %q in the WCA schedule, so its folder there is empty", round, event.EventRoom))
+		}
+
+		if reported[round] {
+			continue
+		}
+		reported[round] = true
+
+		sets := leftOut[round]
+		delete(leftOut, round)
+		if !hasSets[round] {
+			warnings = append(warnings, fmt.Sprintf("%s has no groups in the WCA schedule, so its folder is empty%s", round, leftOutList(sets)))
+		} else if len(sets) > 0 {
+			unit := "group"
+			if event.isAttemptBased() {
+				unit = "attempt"
+			}
+			warnings = append(warnings, fmt.Sprintf("%s has scramble sets that match no %s in the WCA schedule%s", round, unit, leftOutList(sets)))
+		}
+	}
+
+	unscheduled := make([]string, 0, len(leftOut))
+	for round := range leftOut {
+		unscheduled = append(unscheduled, round)
+	}
+	sort.Strings(unscheduled)
+	for _, round := range unscheduled {
+		warnings = append(warnings, fmt.Sprintf("%s is not in the WCA schedule%s", round, leftOutList(leftOut[round])))
+	}
+	return warnings, nil
+}
+
+// leftOutList is the end of a warning that names the sets left out, e.g. ". Left out: Sets A, B".
+func leftOutList(sets []string) string {
+	switch len(sets) {
+	case 0:
+		return ""
+	case 1:
+		return ". Left out: Set " + sets[0]
+	}
+	return ". Left out: Sets " + strings.Join(sets, ", ")
 }
 
 func getWCIF(competitionID string) (WCACompetition, error) {

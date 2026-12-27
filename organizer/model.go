@@ -98,10 +98,15 @@ func (e EventDetail) folderName() string {
 	return name
 }
 
+// roundName is how the scramble set names of this round start, e.g. "3x3x3 Round 1".
+func (e EventDetail) roundName() string {
+	return fmt.Sprintf("%s Round %d", e.EventName, e.EventRound)
+}
+
 func (e EventDetail) scrambleSets() []scrambleSet {
 	if e.isAttemptBased() {
 		return []scrambleSet{{
-			name:  fmt.Sprintf("%s Round %d Scramble Set A Attempt %d", e.EventName, e.EventRound, e.EventAttempt),
+			name:  fmt.Sprintf("%s Scramble Set A Attempt %d", e.roundName(), e.EventAttempt),
 			label: fmt.Sprintf("%s Round%d Attempt%d", e.EventName, e.EventRound, e.EventAttempt),
 		}}
 	}
@@ -109,7 +114,7 @@ func (e EventDetail) scrambleSets() []scrambleSet {
 	sets := make([]scrambleSet, 0, len(e.EventGroups))
 	for _, group := range e.EventGroups {
 		sets = append(sets, scrambleSet{
-			name:  fmt.Sprintf("%s Round %d Scramble Set %s", e.EventName, e.EventRound, group),
+			name:  fmt.Sprintf("%s Scramble Set %s", e.roundName(), group),
 			label: fmt.Sprintf("%s Round%d Set(%s)", e.EventName, e.EventRound, group),
 		})
 	}

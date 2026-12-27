@@ -381,6 +381,89 @@ func TestRun(t *testing.T) {
 	}
 }
 
+func TestRunLeftOutWarnings(t *testing.T) {
+	// The fixture's FMC set has no passcode, so that warning always comes first.
+	const activity333 = 0
+
+	tests := []struct {
+		name string
+		edit func(rooms []Room) []Room
+		want []string
+	}{
+		{"round without groups", func(rooms []Room) []Room {
+			rooms[0].Activities[activity333].ChildActivities = nil
+			return rooms
+		}, []string{"3x3x3 Round 1 has no groups in the WCA schedule, so its folder is empty. Left out: Sets A, B"}},
+
+		{"round without groups or PDFs", func(rooms []Room) []Room {
+			rooms[0].Activities = append(rooms[0].Activities, Activity{ActivityCode: "clock-r1"})
+			return rooms
+		}, []string{"Clock Round 1 has no groups in the WCA schedule, so its folder is empty"}},
+
+		{"more sets than groups", func(rooms []Room) []Room {
+			act := &rooms[0].Activities[activity333]
+			act.ChildActivities = act.ChildActivities[:1]
+			return rooms
+		}, []string{"3x3x3 Round 1 has scramble sets that match no group in the WCA schedule. Left out: Set B"}},
+
+		{"round not in the schedule", func(rooms []Room) []Room {
+			rooms[0].Activities = rooms[0].Activities[activity333+1:]
+			return rooms
+		}, []string{"3x3x3 Round 1 is not in the WCA schedule. Left out: Sets A, B"}},
+
+		{"one room of a round without groups", func(rooms []Room) []Room {
+			return append(rooms, Room{RoomName: "Side Room", Activities: []Activity{{ActivityCode: "333-r1"}}})
+		}, []string{`3x3x3 Round 1 has no groups in room "Side Room" in the WCA schedule, so its folder there is empty`}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			comp := testCompetition()
+			comp.Schedule.Venues[0].Rooms = tt.edit(comp.Schedule.Venues[0].Rooms)
+			serveCompetition(t, comp)
+			dir := t.TempDir()
+			zipPath := writeScrambleZip(t, filepath.Join(dir, "in.zip"), "Test Open 2026", "")
+
+			result, err := Run(Options{CompetitionID: "TestOpen2026", ZipPath: zipPath, OutDir: filepath.Join(dir, "out")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(result.Warnings) == 0 || !strings.HasPrefix(result.Warnings[0], "no passcode found") {
+				t.Fatalf("warnings = %q", result.Warnings)
+			}
+			if got := result.Warnings[1:]; !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("warnings = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestLeftOutWarningsAttemptsAndFileNames(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{
+		"3x3x3 Fewest Moves Round 1 Scramble Set A Attempt 2.pdf",
+		"3x3x3 Fewest Moves Round 1 Scramble Set B Attempt 1.pdf",
+		"Something else.pdf",
+		"notes.txt", // not a scramble PDF
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events := []EventDetail{{EventCode: "333fm", EventName: "3x3x3 Fewest Moves", EventRound: 1, EventAttempt: 1}}
+
+	got, err := leftOutWarnings(events, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"3x3x3 Fewest Moves Round 1 has scramble sets that match no attempt in the WCA schedule. Left out: Sets A Attempt 2, B Attempt 1",
+		"Something else is not in the WCA schedule",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("warnings = %q, want %q", got, want)
+	}
+}
+
 func TestRunPasswordFlow(t *testing.T) {
 	serveCompetition(t, testCompetition())
 	dir := t.TempDir()
