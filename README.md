@@ -7,16 +7,18 @@ Sorts the Computer Display PDFs from a TNoodle scramble zip into folders that fo
 - **Do this while you have internet.** The program gets the schedule from the WCA website on every run. Opening the sorted PDFs later needs no internet.
 - **Finish the schedule on the WCA website first**, with groups for every round. A round without groups gets an empty folder and a warning.
 - **Use the zip from TNoodle as it is.** The program reads two files inside it: the Computer Display PDFs and their passcodes.
+- **Make backup scrambles too** (optional). See [Backup scrambles](#backup-scrambles).
 
 ## Use the web page
 
 1. Open the program. The page opens in your browser. Keep the program's window open while you use the page.
 2. Enter the Competition ID (for example `PinklaoCubingMaster2026`), or paste the WCA competition link.
-3. Choose the TNoodle zip. Enter its password if it has one.
+3. Choose the TNoodle zip, and the backup zip if you have one. Enter the zip password if there is one.
 4. Click **Organize scrambles**. The sorted PDFs download as `<competition name> - Sorted Scrambles.zip`.
 5. Read the warnings, if there are any.
-6. Click **Copy passcodes** and paste them in the [phone checklist](https://wca-scramble-checklist.github.io). Then clear them from the page.
-7. Before scramblers use the computer, move the TNoodle zip off it: it holds the passcodes too. Then close the page and the program.
+6. With a backup zip: check its name, date and number of sets, then click **Download backup PDFs**.
+7. Click **Copy passcodes** and paste them in the [phone checklist](https://wca-scramble-checklist.github.io). Then clear them from the page.
+8. Before scramblers use the computer, move the TNoodle zips off it: they hold the passcodes too. Then close the page and the program.
 
 The page runs on your computer only (`127.0.0.1`). The scrambles and passcodes are not uploaded anywhere; only the Competition ID goes to the WCA website.
 
@@ -42,21 +44,62 @@ The page runs on your computer only (`127.0.0.1`). The scrambles and passcodes a
 - Fewest Moves and Multiple Blindfolded have one folder per attempt (`_a1`, `_a2`), with Set A only.
 - Characters that a folder name cannot hold, such as `/` and `:`, become `-` in venue and room names.
 
+## Backup scrambles
+
+A backup zip is a second TNoodle zip with spare sets, for when a set cannot be used or its extra scrambles run out.
+
+**Make it**
+
+- The simplest way is to select the competition in TNoodle and generate again. The rounds, formats and number of sets are then right.
+- A zip made by hand works too, with any name, rounds and number of sets. Use the same format as the real rounds (a mean of 3 set is too short for an average of 5 round), and give it a name that you will recognize later.
+- Both zips must have the same password.
+- Decide which zip is the backup before anyone sees a scramble, and never use a zip from an earlier competition.
+
+**What you get**
+
+`<competition name> - BACKUP Scrambles.zip`, with one folder per event:
+
+```
+3x3x3/
+  BACKUP 3x3x3 Round 1 Scramble Set A.pdf
+  BACKUP 3x3x3 Round 1 Scramble Set B.pdf
+```
+
+The round in the name is the one in the backup zip. Any set can stand in for any round of its event. The passcodes are copied together with the main ones, and the phone checklist shows them behind a **Backup** button in each round.
+
+**At the competition** (suggestions, not WCA rules)
+
+- For an extra attempt, use E1 and E2 of the main set first. Then a competitor's third extra (E3) is scramble 1 of the backup set, E4 is scramble 2, and so on. TNoodle makes no E1 and E2 for Fewest Moves and Multiple Blindfolded.
+- Use one backup set for one group only.
+- Write it on the score sheet, for example `E3 = BACKUP R1 Set A #1`. Phones do not share their ticks.
+
+**After the competition**
+
+- Keep both zips. If you used a backup set, upload the JSON files of both zips on the competition's Upload Scrambles page, match the whole set to the round where you used it, and raise the round's number of scramble sets.
+- This follows from the source code of the WCA website and has not been tried with a real competition. Ask the WCA Results Team if you are not sure.
+
 ## Use the terminal
 
 ```bash
 ./scramble-organizer -cli -zip "/path/to/scrambles.zip"
 ```
 
-The program asks for the Competition ID, and for the zip password if there is one. The result goes into a folder named `scramble` next to the program.
+With a backup zip:
+
+```bash
+./scramble-organizer -cli -zip "/path/to/scrambles.zip" -backup "/path/to/backup.zip"
+```
+
+The program asks for the Competition ID, and for the zip password if there is one. The result goes into a folder named `scramble` next to the program, and the backup PDFs into `scramble BACKUP`.
 
 - **This mode saves the passcodes on the computer**, in `scramble/sortedPasscode.txt`. Move that file off the computer before scramblers use it.
-- The `scramble` folder must be empty or not exist yet. If it still has files from an earlier run, the program stops and changes nothing. Move the old folder to the Trash, then run again.
+- These folders must be empty or not exist yet. If one still has files from an earlier run, the program stops and changes nothing. Move the old folder to the Trash, then run again.
 
 | Option | Meaning |
 |---|---|
 | `-cli` | Run in the terminal instead of opening the web page |
 | `-zip <file>` | With `-cli`: the scramble zip. Default: `<competition name>.zip` next to the program |
+| `-backup <file>` | With `-cli`: a second TNoodle zip with spare sets |
 | `-port <number>` | Port for the web page. Default: 8080, or any free port if that one is taken |
 | `-no-browser` | Do not open the web page automatically |
 
@@ -69,6 +112,10 @@ The program asks for the Competition ID, and for the zip password if there is on
 | Zip file is not for this competition | Check that the zip and the Competition ID belong together. The files in the zip must start with the short name or the full name that the competition has on the WCA website. |
 | `moving "… Scramble Set C.pdf"` … no such file | The schedule has more groups than the zip has scramble sets. Correct the schedule, or generate the scrambles again. |
 | Scramble sets that match no group (warning) | The zip has more sets than the schedule has groups. The extra PDFs are left out of the result. |
+| The backup zip holds the same scrambles | You chose the same zip twice, or a copy of it. Generate another one in TNoodle. |
+| The password does not open the backup zip | Generate the backup zip again with the same password as the main zip. |
+| No backup sets for: … | The backup zip has nothing for these events. The checklist shows no Backup button for them. |
+| This is not a passcode list (on the phone) | The phone still has an older checklist, which cannot read backup sets. Open it once with internet, close it, then open it again. |
 
 ## Development
 
@@ -100,4 +147,4 @@ GOOS=windows GOARCH=amd64 go build -o executable/scramble-organizer.exe ./cmd
 | `organizer/` | Reads the schedule and the zip, sorts the PDFs, lists the passcodes |
 | `web/` | Local web server and its page |
 
-The phone checklist lives in its own repo, [wca-scramble-checklist.github.io](https://github.com/wca-scramble-checklist/wca-scramble-checklist.github.io), and reads the passcode list that this program writes. If you change the format of the list, update `testdata/passcodes.txt` in both repos (here it is in `organizer/testdata/`).
+The phone checklist lives in its own repo, [wca-scramble-checklist.github.io](https://github.com/wca-scramble-checklist/wca-scramble-checklist.github.io), and reads the passcode list that this program writes. If you change the format of the list, update `passcodes.txt` and `passcodes-backup.txt` in the `testdata` folder of both repos (here it is `organizer/testdata/`).
