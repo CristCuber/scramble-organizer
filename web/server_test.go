@@ -83,6 +83,7 @@ func TestUserError(t *testing.T) {
 		{fmt.Errorf("wrap: %w", organizer.ErrWrongPassword), "password is incorrect"},
 		{organizer.ErrCompetitionNotFound, `"MyComp"`},
 		{fmt.Errorf("%w: x", organizer.ErrZipMismatch), "not for this competition"},
+		{fmt.Errorf("%w: x", organizer.ErrWCAUnreachable), "Check the internet connection"},
 		{&http.MaxBytesError{Limit: 1 << 30}, "too large (the limit is 1024 MB)"},
 		{errors.New("boom"), "Something went wrong: boom"},
 	}

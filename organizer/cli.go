@@ -53,6 +53,9 @@ func RunCLI(zipPath string) error {
 		opts.Password = prompt(stdin, "Enter the password: ")
 		result, err = Run(opts)
 	}
+	if errors.Is(err, ErrOutputNotEmpty) {
+		return fmt.Errorf("%w\nMove that folder to the Trash, then run again", err)
+	}
 	if err != nil {
 		return err
 	}

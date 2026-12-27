@@ -63,6 +63,23 @@ func TestGetAlphabetFromOrder(t *testing.T) {
 	}
 }
 
+func TestSafeFolderName(t *testing.T) {
+	tests := []struct{ name, want string }{
+		{"Main Room", "Main Room"},
+		{"ห้องประชุม 1", "ห้องประชุม 1"},
+		{"Hall A/B", "Hall A-B"},
+		{`Floor 2: "Blue" \ <x>|y?*`, "Floor 2- -Blue- - -x--y--"},
+		{"Mall Co., Ltd. ", "Mall Co., Ltd"},
+		{"..", "_"},
+		{"", "_"},
+	}
+	for _, tt := range tests {
+		if got := safeFolderName(tt.name); got != tt.want {
+			t.Errorf("safeFolderName(%q) = %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
 func TestEventDetailFolderNameAndSets(t *testing.T) {
 	groups := EventDetail{EventCode: "333", EventName: "3x3x3", EventRound: 2, EventGroups: []string{"A", "B"}}
 	if got := groups.folderName(); got != "3x3x3_r2" {
@@ -326,6 +343,33 @@ func TestGetWCIF(t *testing.T) {
 			t.Errorf("err = %v", err)
 		}
 	})
+
+	t.Run("no answer in time", func(t *testing.T) {
+		setWCATimeout(t, 50*time.Millisecond)
+		fakeWCA(t, func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
+		if _, err := getWCIF("X"); !errors.Is(err, ErrWCAUnreachable) {
+			t.Errorf("err = %v, want ErrWCAUnreachable", err)
+		}
+	})
+
+	t.Run("reply stops halfway", func(t *testing.T) {
+		setWCATimeout(t, 200*time.Millisecond)
+		fakeWCA(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte(`{"name":`))
+			w.(http.Flusher).Flush()
+			<-r.Context().Done()
+		})
+		if _, err := getWCIF("X"); !errors.Is(err, ErrWCAUnreachable) {
+			t.Errorf("err = %v, want ErrWCAUnreachable", err)
+		}
+	})
+}
+
+func setWCATimeout(t *testing.T, d time.Duration) {
+	t.Helper()
+	orig := wcaClient.Timeout
+	wcaClient.Timeout = d
+	t.Cleanup(func() { wcaClient.Timeout = orig })
 }
 
 // ---- Run end to end ----
@@ -386,6 +430,53 @@ func TestRun(t *testing.T) {
 	if len(leftovers) != 0 {
 		t.Errorf("temporary extract folder left behind: %v", leftovers)
 	}
+}
+
+func TestRunUnsafePlaceNames(t *testing.T) {
+	comp := testCompetition()
+	comp.Schedule.Venues[0].VenueName = "Mall: Floor 2"
+	comp.Schedule.Venues[0].Rooms[0].RoomName = "Hall A/B"
+	serveCompetition(t, comp)
+	dir := t.TempDir()
+	zipPath := writeScrambleZip(t, filepath.Join(dir, "in.zip"), "Test Open 2026", "")
+	outDir := filepath.Join(dir, "out")
+
+	result, err := Run(Options{CompetitionID: "TestOpen2026", ZipPath: zipPath, OutDir: outDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertFile(t, filepath.Join(outDir, "Mall- Floor 2", "Hall A-B", "2026-03-01", "1_2x2x2_r1", "2x2x2 Round 1 Scramble Set A.pdf"), "pdf:2x2x2 Round 1 Scramble Set A")
+	// Only the folders change: the page still shows the real names.
+	if ev := result.Events[0]; ev.Venue != "Mall: Floor 2" || ev.Room != "Hall A/B" {
+		t.Errorf("venue, room = %q, %q", ev.Venue, ev.Room)
+	}
+}
+
+func TestRunOutputNotEmpty(t *testing.T) {
+	serveCompetition(t, testCompetition())
+	dir := t.TempDir()
+	opts := Options{
+		CompetitionID: "TestOpen2026",
+		ZipPath:       writeScrambleZip(t, filepath.Join(dir, "in.zip"), "Test Open 2026", ""),
+		OutDir:        filepath.Join(dir, "out"),
+	}
+
+	// Finder leaves this file in any folder that it has shown.
+	if err := os.MkdirAll(opts.OutDir, os.ModePerm); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(opts.OutDir, ".DS_Store"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run(opts); err != nil {
+		t.Fatalf("folder with only .DS_Store: %v", err)
+	}
+
+	if _, err := Run(opts); !errors.Is(err, ErrOutputNotEmpty) || !strings.Contains(err.Error(), opts.OutDir) {
+		t.Errorf("second run: err = %v, want ErrOutputNotEmpty with the folder", err)
+	}
+	set := "2x2x2 Round 1 Scramble Set A"
+	assertFile(t, filepath.Join(opts.OutDir, "Main Venue", "Main Room", "2026-03-01", "1_2x2x2_r1", set+".pdf"), "pdf:"+set)
 }
 
 func TestRunLeftOutWarnings(t *testing.T) {
@@ -522,9 +613,14 @@ func TestRunErrors(t *testing.T) {
 		act.ChildActivities = append(act.ChildActivities, Activity{ActivityCode: "333-r1-g3"})
 		serveCompetition(t, comp)
 		zipPath := writeScrambleZip(t, filepath.Join(dir, "short.zip"), "Test Open 2026", "")
-		_, err := Run(Options{CompetitionID: "TestOpen2026", ZipPath: zipPath, OutDir: filepath.Join(dir, "out2")})
+		outDir := filepath.Join(dir, "out2")
+		_, err := Run(Options{CompetitionID: "TestOpen2026", ZipPath: zipPath, OutDir: outDir})
 		if err == nil || !strings.Contains(err.Error(), "3x3x3 Round 1 Scramble Set C.pdf") {
 			t.Errorf("err = %v", err)
+		}
+		// Half a result would look complete, and would block the next run.
+		if _, err := os.Stat(outDir); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("a failed run left the output folder behind (err = %v)", err)
 		}
 	})
 }
