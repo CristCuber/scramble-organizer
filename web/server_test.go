@@ -84,6 +84,7 @@ func TestUserError(t *testing.T) {
 		{organizer.ErrCompetitionNotFound, `"MyComp"`},
 		{fmt.Errorf("%w: x", organizer.ErrZipMismatch), "not for this competition"},
 		{fmt.Errorf("%w: x", organizer.ErrWCAUnreachable), "Check the internet connection"},
+		{fmt.Errorf("%w: x", organizer.ErrUnknownEvent), "Update the program"},
 		{&organizer.BackupError{Err: organizer.ErrPasswordRequired}, "backup zip is password-protected"},
 		{&organizer.BackupError{Err: organizer.ErrWrongPassword}, "does not open the backup zip"},
 		{&organizer.BackupError{Err: organizer.ErrSameScrambles}, "same scrambles as the main zip"},

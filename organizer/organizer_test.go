@@ -472,6 +472,72 @@ func TestRunZipTitles(t *testing.T) {
 	}
 }
 
+func TestStripAccents(t *testing.T) {
+	tests := map[string]string{
+		"Café Open São 2026": "Cafe Open Sao 2026",
+		"Cafe\u0301":         "Cafe", // the accent as a character of its own
+		"Łódź Đà Nẵng":       "Lodz Da Nang",
+		"Trøndelag Straße":   "Trøndelag Straße", // TNoodle keeps these
+		"แข่งรูบิคที่กรุงเทพ 2026": "แข่งรูบิคที่กรุงเทพ 2026",
+	}
+	for in, want := range tests {
+		if got := stripAccents(in); got != want {
+			t.Errorf("stripAccents(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestFindZipTitleAccents(t *testing.T) {
+	comp := WCACompetition{CompetitionName: "Café: Open 2026"}
+	for _, title := range []string{"Cafe Open 2026", "Café Open 2026"} {
+		zipPath := writeScrambleZip(t, filepath.Join(t.TempDir(), "in.zip"), title, "")
+		if got, err := findZipTitle(zipPath, comp); err != nil || got != title {
+			t.Errorf("findZipTitle = %q, %v; want %q", got, err, title)
+		}
+	}
+}
+
+// Fewest Moves can run in two rooms at once, with the same scramble.
+func TestRunAttemptInTwoRooms(t *testing.T) {
+	comp := testCompetition()
+	venue := &comp.Schedule.Venues[0]
+	venue.Rooms = append(venue.Rooms, Room{RoomName: "Side Room", Activities: []Activity{venue.Rooms[0].Activities[2]}})
+	serveCompetition(t, comp)
+	dir := t.TempDir()
+	zipPath := writeScrambleZip(t, filepath.Join(dir, "in.zip"), "Test Open 2026", "")
+	outDir := filepath.Join(dir, "out")
+
+	result, err := Run(Options{CompetitionID: "X", ZipPath: zipPath, OutDir: outDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const set = "3x3x3 Fewest Moves Round 1 Scramble Set A Attempt 1"
+	assertFile(t, filepath.Join(outDir, "Main Venue", "Main Room", "2026-03-02", "3_3x3x3 Fewest Moves_r1_a1", set+".pdf"), "pdf:"+set)
+	assertFile(t, filepath.Join(outDir, "Main Venue", "Side Room", "2026-03-02", "4_3x3x3 Fewest Moves_r1_a1", set+".pdf"), "pdf:"+set)
+
+	// The phone lists the attempt under both rooms.
+	if n := strings.Count(result.Passcodes, "3x3x3 Fewest Moves Round 1 Attempt 1:"); n != 2 {
+		t.Errorf("the attempt is %d times in the passcode list, want 2:\n%s", n, result.Passcodes)
+	}
+	want := `3x3x3 Fewest Moves Round 1 Attempt 1 is in the WCA schedule more than once, so the same PDF is also in folder "4_3x3x3 Fewest Moves_r1_a1"`
+	if len(result.Warnings) != 2 || result.Warnings[1] != want { // the first one is about its missing passcode
+		t.Errorf("warnings = %q, want the second to be %q", result.Warnings, want)
+	}
+}
+
+// Two groups must never get the same scrambles, so a group that is scheduled twice stays an error.
+func TestRunGroupInTwoRooms(t *testing.T) {
+	comp := testCompetition()
+	venue := &comp.Schedule.Venues[0]
+	venue.Rooms = append(venue.Rooms, Room{RoomName: "Side Room", Activities: []Activity{venue.Rooms[0].Activities[0]}})
+	serveCompetition(t, comp)
+	dir := t.TempDir()
+	zipPath := writeScrambleZip(t, filepath.Join(dir, "in.zip"), "Test Open 2026", "")
+	if _, err := Run(Options{CompetitionID: "X", ZipPath: zipPath, OutDir: filepath.Join(dir, "out")}); err == nil {
+		t.Error("a group in two rooms was accepted")
+	}
+}
+
 func TestRunUnsafePlaceNames(t *testing.T) {
 	comp := testCompetition()
 	comp.Schedule.Venues[0].VenueName = "Mall: Floor 2"
@@ -663,6 +729,19 @@ func TestRunErrors(t *testing.T) {
 			t.Errorf("a failed run left the output folder behind (err = %v)", err)
 		}
 	})
+}
+
+func TestRunUnknownEvent(t *testing.T) {
+	comp := testCompetition()
+	room := &comp.Schedule.Venues[0].Rooms[0]
+	room.Activities = append(room.Activities, Activity{ActivityCode: "newevent-r1", ActivityName: "New Event, Round 1"})
+	serveCompetition(t, comp)
+	dir := t.TempDir()
+	zipPath := writeScrambleZip(t, filepath.Join(dir, "in.zip"), "Test Open 2026", "")
+	_, err := Run(Options{CompetitionID: "X", ZipPath: zipPath, OutDir: filepath.Join(dir, "out")})
+	if !errors.Is(err, ErrUnknownEvent) || !strings.Contains(err.Error(), "New Event, Round 1") {
+		t.Errorf("err = %v, want ErrUnknownEvent naming the event", err)
+	}
 }
 
 // ---- fixtures ----

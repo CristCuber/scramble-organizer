@@ -41,7 +41,7 @@ The page runs on your computer only (`127.0.0.1`). The scrambles and passcodes a
 - The number in front is the order by start time, across all days and rooms.
 - Dates follow the venue's timezone.
 - Group 1 uses Set A, group 2 uses Set B, and so on. Groups that share one set are not supported.
-- Fewest Moves and Multiple Blindfolded have one folder per attempt (`_a1`, `_a2`), with Set A only.
+- Fewest Moves and Multiple Blindfolded have one folder per attempt (`_a1`, `_a2`), with Set A only. If an attempt is in more than one room, each room gets a copy of the same PDF, with a warning.
 - Characters that a folder name cannot hold, such as `/` and `:`, become `-` in venue and room names.
 
 ## Backup scrambles
@@ -110,7 +110,9 @@ The program asks for the Competition ID, and for the zip password if there is on
 |---|---|
 | Could not reach the WCA website | Check the internet connection. The program gives up after 30 seconds. |
 | Competition was not found | Check the Competition ID. |
-| Zip file is not for this competition | Check that the zip and the Competition ID belong together. The files in the zip must start with the short name or the full name that the competition has on the WCA website. |
+| Zip file is not for this competition | Check that the zip and the Competition ID belong together. The files in the zip must start with the short name or the full name that the competition has on the WCA website. Accents may be left out, as TNoodle does (`Cafe` for `Café`). |
+| This version of the program does not know an event | The WCA schedule has an event that the program lacks. Get a newer version, or add the event to `organizer/const.go` with the name that TNoodle gives its PDFs, and build again. |
+| … is in the WCA schedule more than once (warning) | A Fewest Moves or Multiple Blindfolded attempt is in several rooms, and each has the same scrambles. Check that the rooms hold it at the same time. |
 | `moving "… Scramble Set C.pdf"` … no such file | The schedule has more groups than the zip has scramble sets. Correct the schedule, or generate the scrambles again. |
 | Scramble sets that match no group (warning) | The zip has more sets than the schedule has groups. The extra PDFs are left out of the result. |
 | The zip password is incorrect | Type the password again. If you are sure that it is right, the zip may be damaged: copy it again from where TNoodle saved it. |
