@@ -18,6 +18,7 @@ import (
 	_ "time/tzdata" // embed the timezone database: Windows has none for time.LoadLocation
 
 	"github.com/yeka/zip"
+	"golang.org/x/text/unicode/norm"
 )
 
 const (
@@ -50,6 +51,8 @@ var (
 	ErrZipMismatch = errors.New("the zip does not belong to this competition")
 	// ErrWCAUnreachable means the WCA website did not answer: no internet, or too slow.
 	ErrWCAUnreachable = errors.New("could not reach the WCA website")
+	// ErrUnknownEvent means the schedule has an event that EventCodeToFullMap lacks, such as a new WCA event.
+	ErrUnknownEvent = errors.New("this version of the program does not know an event in the WCA schedule")
 	// ErrOutputNotEmpty means OutDir already holds files, which would mix with the new ones.
 	ErrOutputNotEmpty = errors.New("the output folder already has files in it")
 )
@@ -298,9 +301,14 @@ func buildEventDetails(competition WCACompetition) ([]EventDetail, error) {
 					return nil, err
 				}
 
+				name, ok := EventCodeToFullMap[code]
+				if !ok {
+					return nil, fmt.Errorf("%w: %q (%s)", ErrUnknownEvent, activity.ActivityName, code)
+				}
+
 				ed := EventDetail{
 					EventCode:      code,
-					EventName:      EventCodeToFullMap[code],
+					EventName:      name,
 					EventVenue:     venue.VenueName,
 					EventRoom:      room.RoomName,
 					EventRound:     parts['r'],
@@ -380,6 +388,7 @@ func writeOutput(events []EventDetail, passcodes map[string]string, displayDir, 
 	var list strings.Builder
 	fmt.Fprintf(&list, "%s%s\n", passcodeHeader, oneLine(result.CompetitionName))
 
+	placed := make(map[string]string) // attempt's file name -> where it is now
 	for i, event := range events {
 		date := event.EventStartTime.Format(dateLayout)
 		er := EventResult{
@@ -403,13 +412,24 @@ func writeOutput(events []EventDetail, passcodes map[string]string, displayDir, 
 		}
 		for _, set := range sets {
 			fileName := set.name + ".pdf"
-			if err := os.Rename(filepath.Join(displayDir, fileName), filepath.Join(eventDir, fileName)); err != nil {
+			dest := filepath.Join(eventDir, fileName)
+			// An attempt can run in several rooms with the same scrambles. Groups never share a set.
+			earlier, repeated := placed[fileName]
+			if repeated {
+				if err := copyFile(earlier, dest); err != nil {
+					return fmt.Errorf("copying %q: %w", fileName, err)
+				}
+				result.Warnings = append(result.Warnings, fmt.Sprintf("%s is in the WCA schedule more than once, so the same PDF is also in folder %q", set.label, er.Folder))
+			} else if err := os.Rename(filepath.Join(displayDir, fileName), dest); err != nil {
 				return fmt.Errorf("moving %q: %w", fileName, err)
+			}
+			if event.isAttemptBased() {
+				placed[fileName] = dest
 			}
 			er.Sets = append(er.Sets, set.name)
 
 			passcode, ok := passcodes[set.name]
-			if !ok {
+			if !ok && !repeated {
 				result.Warnings = append(result.Warnings, fmt.Sprintf("no passcode found for %q, so this PDF cannot be opened until you find its passcode", set.name))
 			}
 			fmt.Fprintf(&list, "%s: %s\n", set.label, passcode)
@@ -425,6 +445,14 @@ func writeOutput(events []EventDetail, passcodes map[string]string, displayDir, 
 	result.Warnings = append(result.Warnings, missing...)
 	result.Passcodes = list.String()
 	return nil
+}
+
+func copyFile(src, dest string) error {
+	data, err := os.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(dest, data, 0o644)
 }
 
 // safeFolderName makes a venue or room name usable as one folder name on macOS and Windows.
@@ -569,11 +597,14 @@ func findZipTitle(zipPath string, competition WCACompetition) (string, error) {
 	}
 
 	var tried []string
-	for _, name := range []string{competition.ShortName, competition.CompetitionName} {
-		title := tnoodleFileName(name)
-		if title == "" {
+	seen := map[string]bool{"": true}
+	short, full := tnoodleFileName(competition.ShortName), tnoodleFileName(competition.CompetitionName)
+	// TNoodle strips the accents. The names that still have them are tried too, in case the files were renamed.
+	for _, title := range []string{stripAccents(short), short, stripAccents(full), full} {
+		if seen[title] {
 			continue
 		}
+		seen[title] = true
 		if files[title+displayZipSuffix] {
 			return title, nil
 		}
@@ -590,6 +621,22 @@ func tnoodleFileName(name string) string {
 		}
 		return r
 	}, name)
+}
+
+// strokeLetters are the letters that stripAccents must replace itself, because Unicode does not split them.
+var strokeLetters = strings.NewReplacer(
+	"Ł", "L", "ł", "l", "Đ", "D", "đ", "d", "Ɨ", "I", "ɨ", "i", "Ʉ", "U", "ʉ", "u", "Ŧ", "T", "ŧ", "t",
+)
+
+// stripAccents does what TNoodle does to the file names in its zip (stripAccents of Apache Commons Lang):
+// "Café" becomes "Cafe". Letters such as "ø", and Thai vowels and tone marks, stay.
+func stripAccents(name string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 0x0300 && r <= 0x036F { // Unicode's Combining Diacritical Marks
+			return -1
+		}
+		return r
+	}, strokeLetters.Replace(norm.NFD.String(name)))
 }
 
 // extractFiles copies the named entries of zipPath (wherever they sit inside it) into destDir.

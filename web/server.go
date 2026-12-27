@@ -310,6 +310,8 @@ func userError(err error, competitionID string) string {
 		return fmt.Sprintf("Competition %q was not found on the WCA website. Check the Competition ID.", competitionID)
 	case errors.Is(err, organizer.ErrZipMismatch):
 		return "This zip file is not for this competition, or it has no Computer Display PDFs (" + err.Error() + ")."
+	case errors.Is(err, organizer.ErrUnknownEvent):
+		return "Nothing was sorted: " + err.Error() + ". Update the program."
 	case errors.Is(err, organizer.ErrWCAUnreachable):
 		return "Could not reach the WCA website to get the schedule. Check the internet connection, then try again."
 	}
