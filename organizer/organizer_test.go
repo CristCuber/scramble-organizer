@@ -744,6 +744,46 @@ func TestRunUnknownEvent(t *testing.T) {
 	}
 }
 
+// FTO is a WCA event from January 2, 2027. TNoodle writes its name without a hyphen.
+func TestRunFTO(t *testing.T) {
+	const (
+		name = "Test Open 2026"
+		setA = "Face Turning Octahedron Round 1 Scramble Set A"
+		setB = "Face Turning Octahedron Round 1 Scramble Set B"
+	)
+	comp := testCompetition()
+	room := &comp.Schedule.Venues[0].Rooms[0]
+	start := room.Activities[0].StartTime
+	room.Activities = []Activity{{ActivityCode: "fto-r1", ActivityName: "Face Turning Octahedron, Round 1", StartTime: start, ChildActivities: []Activity{
+		{ActivityCode: "fto-r1-g1", StartTime: start}, {ActivityCode: "fto-r1-g2", StartTime: start},
+	}}}
+	serveCompetition(t, comp)
+	dir := t.TempDir()
+	pdfs := zipBytes(t, "", map[string][]byte{"display/" + setA + ".pdf": []byte("a"), "display/" + setB + ".pdf": []byte("b")})
+	zipPath := writeZip(t, filepath.Join(dir, "in.zip"), "", map[string][]byte{
+		name + "/Printing/" + name + " - Computer Display PDFs.zip":                   pdfs,
+		name + "/Printing/" + name + " - Computer Display PDF Passcodes - SECRET.txt": []byte(setA + ": pa\n" + setB + ": pb\n"),
+		name + "/Interchange/" + name + ".json":                                       []byte("{}"),
+	})
+	outDir := filepath.Join(dir, "out")
+	res, err := Run(Options{CompetitionID: "X", ZipPath: zipPath, OutDir: outDir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Warnings) != 0 {
+		t.Errorf("warnings = %v", res.Warnings)
+	}
+	if want := "Face Turning Octahedron Round 1 Set A: pa\nFace Turning Octahedron Round 1 Set B: pb\n"; !strings.Contains(res.Passcodes, want) {
+		t.Errorf("passcodes = %q, want them to have %q", res.Passcodes, want)
+	}
+	for _, set := range []string{setA, setB} {
+		found, _ := filepath.Glob(filepath.Join(outDir, "*", "*", "*", "1_Face Turning Octahedron_r1", set+".pdf"))
+		if len(found) != 1 {
+			t.Errorf("%s.pdf is in %v, want it once in the folder of round 1", set, found)
+		}
+	}
+}
+
 // ---- fixtures ----
 
 // testCompetition is one Bangkok venue: 222 r1 (1 group), 333 r1 (2 groups),

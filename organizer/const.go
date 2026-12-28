@@ -18,4 +18,5 @@ var EventCodeToFullMap = map[string]string{
 	"444bf":  "4x4x4 Blindfolded",
 	"555bf":  "5x5x5 Blindfolded",
 	"333mbf": "3x3x3 Multiple Blindfolded",
+	"fto":    "Face Turning Octahedron",
 }
