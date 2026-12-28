@@ -5,7 +5,7 @@ Sorts the Computer Display PDFs from a TNoodle scramble zip into folders that fo
 ## Before the competition
 
 - **Do this while you have internet.** The program gets the schedule from the WCA website on every run. Opening the sorted PDFs later needs no internet.
-- **Finish the schedule on the WCA website first**, with groups for every round. A round without groups gets an empty folder and a warning.
+- **Finish the schedule on the WCA website first**, with groups for every round. A round without groups gets an empty folder and a warning. If the groups change later, see [If the groups change later](#if-the-groups-change-later).
 - **Use the zip from TNoodle as it is.** The program reads two files inside it: the Computer Display PDFs and their passcodes.
 - **Make backup scrambles too** (optional). See [Backup scrambles](#backup-scrambles).
 
@@ -17,7 +17,7 @@ Sorts the Computer Display PDFs from a TNoodle scramble zip into folders that fo
 4. Click **Organize scrambles**. The sorted PDFs download as `<competition name> - Sorted Scrambles.zip`.
 5. Read the warnings, if there are any.
 6. With a backup zip: check its name, date and number of sets, then click **Download backup PDFs**.
-7. Click **Copy passcodes** and paste them in the [phone checklist](https://wca-scramble-checklist.github.io). Then clear them from the page.
+7. Click **Copy passcodes** and paste them in the [Scramble Desk](https://scramble-desk.github.io) on your phone. Then clear them from the page.
 8. Before scramblers use the computer, move the TNoodle zips off it: they hold the passcodes too. Then close the page and the program.
 
 The page runs on your computer only (`127.0.0.1`). The scrambles and passcodes are not uploaded anywhere; only the Competition ID goes to the WCA website.
@@ -65,7 +65,7 @@ A backup zip is a second TNoodle zip with spare sets, for when a set cannot be u
   BACKUP 3x3x3 Round 1 Scramble Set B.pdf
 ```
 
-The round in the name is the one in the backup zip. Any set can stand in for any round of its event. The passcodes are copied together with the main ones, and the phone checklist shows them behind a **Backup** button in each round.
+The round in the name is the one in the backup zip. Any set can stand in for any round of its event. The passcodes are copied together with the main ones, and Scramble Desk shows them behind a **Backup** button in each round.
 
 **At the competition** (suggestions, not WCA rules)
 
@@ -78,6 +78,17 @@ The round in the name is the one in the backup zip. Any set can stand in for any
 - Keep both zips as they are. The JSON file is in the `Interchange` folder of each zip.
 - If you used backup scrambles, add them to a copy of the main zip's JSON file, in the round and group where you used them. Then upload that one file on the competition's Upload Scrambles page.
 - Do this before the first upload. The WCA website skips a file with the same `version` and `generationDate` as an earlier upload, so if you already uploaded the unedited file, delete it there first. This last point comes from the website's source code and has not been tried.
+
+## If the groups change later
+
+The result and the copied passcodes do not change by themselves.
+
+- **More groups:** each new group needs one more scramble set. If the zip already has it, run the program again with the same zip. If not, use a backup set, or generate the scrambles again in TNoodle with the new number of sets.
+- **Fewer groups:** nothing to do. The last sets are not used.
+
+After you ran the program again, press **Copy passcodes** again. In Scramble Desk press **⋯**, then **Add passcodes**: it fills in only what is missing, and keeps the sets that were opened.
+
+If you generated the scrambles again, every set is new. Put only the new group's PDF on the scramble computer, or replace all PDFs of the sets that were not opened yet and press **Replace … not opened yet** on the phone. A PDF opens only with the passcode from the same zip.
 
 ## Use the terminal
 
@@ -118,8 +129,8 @@ The program asks for the Competition ID, and for the zip password if there is on
 | The zip password is incorrect | Type the password again. If you are sure that it is right, the zip may be damaged: copy it again from where TNoodle saved it. |
 | The backup zip holds the same scrambles | You chose the same zip twice, or a copy of it. Generate another one in TNoodle. |
 | The password does not open the backup zip | Generate the backup zip again with the same password as the main zip. |
-| No backup sets for: … | The backup zip has nothing for these events. The checklist shows no Backup button for them. |
-| This is not a passcode list (on the phone) | The phone still has an older checklist, which cannot read backup sets. Open it once with internet, close it, then open it again. |
+| No backup sets for: … | The backup zip has nothing for these events. Scramble Desk shows no Backup button for them, until you add backup passcodes for them there. |
+| This is not a passcode list (on the phone) | The phone still has an older version of the page, which cannot read backup sets. Open it once with internet, close it, then open it again. |
 
 ## Development
 
@@ -151,4 +162,4 @@ GOOS=windows GOARCH=amd64 go build -o executable/scramble-organizer.exe ./cmd
 | `organizer/` | Reads the schedule and the zip, sorts the PDFs, lists the passcodes |
 | `web/` | Local web server and its page |
 
-The phone checklist lives in its own repo, [wca-scramble-checklist.github.io](https://github.com/wca-scramble-checklist/wca-scramble-checklist.github.io), and reads the passcode list that this program writes. If you change the format of the list, update `passcodes.txt` and `passcodes-backup.txt` in the `testdata` folder of both repos (here it is `organizer/testdata/`).
+The phone page, Scramble Desk, lives in its own repo, [scramble-desk.github.io](https://github.com/scramble-desk/scramble-desk.github.io), and reads the passcode list that this program writes. It can also read TNoodle's own passcode file. If you change the format of the list, update `passcodes.txt` and `passcodes-backup.txt` in the `testdata` folder of both repos (here it is `organizer/testdata/`). A new WCA event goes into `organizer/const.go` here and `wcif.js` there.

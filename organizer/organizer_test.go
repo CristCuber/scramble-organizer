@@ -417,7 +417,7 @@ func TestRun(t *testing.T) {
 		}
 	}
 
-	// core.test.mjs in the wca-scramble-checklist.github.io repo reads a copy of this file. Update both when the format changes.
+	// core.test.mjs in the scramble-desk.github.io repo reads a copy of this file. Update both when the format changes.
 	assertFile(t, filepath.Join("testdata", "passcodes.txt"), result.Passcodes)
 
 	// The passcodes must not be written next to the PDFs.

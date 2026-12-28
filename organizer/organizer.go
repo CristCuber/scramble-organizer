@@ -25,9 +25,10 @@ const (
 	wcifURL    = "https://www.worldcubeassociation.org/api/v0/competitions/%s/wcif/public"
 	dateLayout = "2006-01-02"
 
-	// passcodeHeader starts Result.Passcodes. core.js in the wca-scramble-checklist.github.io repo reads this format: change both together.
+	// passcodeHeader starts Result.Passcodes. core.js in the scramble-desk.github.io repo reads this format: change both together.
+	// The words stay from the first name of that page, because phones look for them.
 	passcodeHeader = "Scramble checklist v1: "
-	// A list with backup sets has its own version, so that an older checklist refuses it.
+	// A list with backup sets has its own version, so that an older version of Scramble Desk refuses it.
 	// Its backup sets follow the backupHeader line.
 	passcodeHeaderWithBackup = "Scramble checklist v2: "
 	backupHeader             = "Backup sets | "
@@ -78,7 +79,7 @@ type Result struct {
 	Warnings        []string      `json:"warnings"`
 	Backup          *BackupResult `json:"backup,omitempty"` // nil without a backup zip
 
-	// Passcodes lists the secret passcodes in schedule order, as text for the phone checklist.
+	// Passcodes lists the secret passcodes in schedule order, as text for Scramble Desk on the phone.
 	// Run keeps it in memory only, so that it never sits next to the PDFs by accident.
 	Passcodes string `json:"-"`
 }
