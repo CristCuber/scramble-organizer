@@ -2,11 +2,11 @@ package organizer
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 )
 
@@ -86,7 +86,6 @@ func backupRun(t *testing.T, password string, backup func(dir string) string) (*
 		Password:      password,
 		OutDir:        filepath.Join(dir, "scramble"),
 		BackupZipPath: backup(dir),
-		BackupOutDir:  filepath.Join(dir, "scramble BACKUP"),
 	}
 	result, err := Run(opts)
 	return result, opts, err
@@ -102,10 +101,11 @@ func TestRunWithBackup(t *testing.T) {
 				t.Fatal(err)
 			}
 
+			backupDir := filepath.Join(opts.OutDir, "BACKUP")
 			want := &BackupResult{
 				Name:      "Spare sets 2026",
 				Generated: "27 Feb 2026, 20:14",
-				OutDir:    opts.BackupOutDir,
+				OutDir:    backupDir,
 				Events:    []BackupEvent{{"3x3x3", 3}, {"3x3x3 Fewest Moves", 1}},
 				Missing:   []string{"2x2x2"},
 			}
@@ -127,9 +127,9 @@ func TestRunWithBackup(t *testing.T) {
 			}
 
 			var files []string
-			filepath.WalkDir(opts.BackupOutDir, func(path string, d fs.DirEntry, err error) error {
+			filepath.WalkDir(backupDir, func(path string, d fs.DirEntry, err error) error {
 				if err == nil && !d.IsDir() {
-					rel, _ := filepath.Rel(opts.BackupOutDir, path)
+					rel, _ := filepath.Rel(backupDir, path)
 					files = append(files, filepath.ToSlash(rel))
 				}
 				return err
@@ -146,8 +146,8 @@ func TestRunWithBackup(t *testing.T) {
 
 			// The main and backup PDFs must not be swapped.
 			const set = "3x3x3 Round 1 Scramble Set A"
-			assertFile(t, filepath.Join(opts.BackupOutDir, "3x3x3", "BACKUP "+set+".pdf"), "backup:"+set)
-			assertFile(t, filepath.Join(opts.OutDir, "Main Venue", "Main Room", "2026-03-01", "2_3x3x3_r1", set+".pdf"), "pdf:"+set)
+			assertFile(t, filepath.Join(backupDir, "3x3x3", "BACKUP "+set+".pdf"), "backup:"+set)
+			assertFile(t, filepath.Join(opts.OutDir, "Main Room", "2026-03-01", "02_3x3x3_r1", set+".pdf"), "pdf:"+set)
 
 			leftovers, _ := filepath.Glob(filepath.Join(filepath.Dir(opts.OutDir), "extracted_files_*"))
 			if len(leftovers) != 0 {
@@ -204,10 +204,8 @@ func TestRunBackupErrors(t *testing.T) {
 			if !errors.Is(err, tt.want) || !errors.As(err, &backupErr) {
 				t.Errorf("err = %v, want a BackupError with %v", err, tt.want)
 			}
-			for _, dir := range []string{opts.OutDir, opts.BackupOutDir} {
-				if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
-					t.Errorf("a failed run left %s behind (err = %v)", dir, err)
-				}
+			if _, err := os.Stat(opts.OutDir); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("a failed run left %s behind (err = %v)", opts.OutDir, err)
 			}
 		})
 	}
@@ -221,7 +219,6 @@ func TestRunMainZipErrorIsNotABackupError(t *testing.T) {
 		ZipPath:       writeScrambleZip(t, filepath.Join(dir, "in.zip"), "Other Comp", ""),
 		OutDir:        filepath.Join(dir, "out"),
 		BackupZipPath: writeBackupZip(t, filepath.Join(dir, "b.zip"), "X", "", backupSets),
-		BackupOutDir:  filepath.Join(dir, "out BACKUP"),
 	})
 	var backupErr *BackupError
 	if !errors.Is(err, ErrZipMismatch) || errors.As(err, &backupErr) {
@@ -229,15 +226,39 @@ func TestRunMainZipErrorIsNotABackupError(t *testing.T) {
 	}
 }
 
-func TestRunBackupOutputNotEmpty(t *testing.T) {
-	dir := t.TempDir()
-	out := filepath.Join(dir, "out BACKUP")
-	if err := os.MkdirAll(filepath.Join(out, "3x3x3"), os.ModePerm); err != nil {
-		t.Fatal(err)
-	}
-	_, err := Run(Options{ZipPath: "x", OutDir: filepath.Join(dir, "out"), BackupZipPath: "y", BackupOutDir: out})
-	if !errors.Is(err, ErrOutputNotEmpty) || !strings.Contains(err.Error(), out) {
-		t.Errorf("err = %v, want ErrOutputNotEmpty with the backup folder", err)
+// A room or venue may have the name of the backup folder. Their PDFs must stay apart.
+func TestRunPlaceNamedBackup(t *testing.T) {
+	const set = "3x3x3 Round 1 Scramble Set A"
+	for _, venues := range []int{1, 2} {
+		t.Run(fmt.Sprint(venues, " venues"), func(t *testing.T) {
+			comp := testCompetition()
+			first := &comp.Schedule.Venues[0]
+			first.VenueName, first.Rooms[0].RoomName = "Backup", "Backup"
+			place := "Backup_"
+			if venues == 2 {
+				place = filepath.Join("Backup_", "Backup")
+				comp.Schedule.Venues = append(comp.Schedule.Venues, Venue{VenueName: "Annex", Timezone: "Asia/Bangkok",
+					Rooms: []Room{{RoomName: "Room 1", Activities: []Activity{{ActivityCode: "clock-r1"}}}}})
+			}
+			serveCompetition(t, comp)
+			dir := t.TempDir()
+			out := filepath.Join(dir, "out")
+			result, err := Run(Options{
+				CompetitionID: "X",
+				ZipPath:       writeScrambleZip(t, filepath.Join(dir, "in.zip"), "Test Open 2026", ""),
+				OutDir:        out,
+				BackupZipPath: writeBackupZip(t, filepath.Join(dir, "b.zip"), "X", "", backupSets),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertFile(t, filepath.Join(out, "BACKUP", "3x3x3", "BACKUP "+set+".pdf"), "backup:"+set)
+			for _, ev := range result.Events {
+				if ev.Event == "3x3x3" {
+					assertFile(t, filepath.Join(out, place, ev.Date, ev.Folder, set+".pdf"), "pdf:"+set)
+				}
+			}
+		})
 	}
 }
 

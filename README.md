@@ -16,9 +16,9 @@ Sorts the Computer Display PDFs from a TNoodle scramble zip into folders that fo
 1. Open the program. The page opens in your browser. Keep the program's window open while you use the page.
 2. Enter the Competition ID (for example `PinklaoCubingMaster2026`), or paste the WCA competition link.
 3. Choose the TNoodle zip, and the backup zip if you have one. Enter the zip password if there is one.
-4. Click **Organize scrambles**. The sorted PDFs download as `<competition name> - Sorted Scrambles.zip`.
+4. Click **Organize scrambles**. The sorted PDFs download as `<competition name> - Sorted Scrambles.zip`, together with the backup PDFs if you chose a backup zip.
 5. Read the warnings, if there are any.
-6. With a backup zip: check its name, date and number of sets, then click **Download backup PDFs**.
+6. With a backup zip: check its name, date and number of sets on the page before you use the download. If it is the wrong zip, move the download to the Trash and organize again with the right one.
 7. Bring the passcodes to [Scramble Desk](https://scramble-desk.github.io) on your phone, in one of the two ways below. Then clear them from the page.
 8. Before scramblers use the computer, move the TNoodle zips off it: they hold the passcodes too. Move the locked file off it as well, if you downloaded it. Then close the page and the program.
 
@@ -38,24 +38,42 @@ What the phone checks, and what it cannot see, is in [Scramble Desk's guide](htt
 ## Result
 
 ```
-<venue>/
-  <room>/
-    2026-03-01/
-      1_2x2x2_r1/
-        2x2x2 Round 1 Scramble Set A.pdf
-      2_3x3x3_r1/
-        3x3x3 Round 1 Scramble Set A.pdf
-        3x3x3 Round 1 Scramble Set B.pdf
-    2026-03-02/
-      3_3x3x3 Fewest Moves_r1_a1/
-        3x3x3 Fewest Moves Round 1 Scramble Set A Attempt 1.pdf
+BACKUP/                                          only with a backup zip
+  3x3x3/
+    BACKUP 3x3x3 Round 1 Scramble Set A.pdf
+    BACKUP 3x3x3 Round 1 Scramble Set B.pdf
+<room>/
+  2026-03-01/
+    01_2x2x2_r1/
+      2x2x2 Round 1 Scramble Set A.pdf
+    02_3x3x3_r1/
+      3x3x3 Round 1 Scramble Set A.pdf
+      3x3x3 Round 1 Scramble Set B.pdf
+  2026-03-02/
+    03_3x3x3 Fewest Moves_r1_a1/
+      3x3x3 Fewest Moves Round 1 Scramble Set A Attempt 1.pdf
 ```
 
-- The number in front is the order by start time, across all days and rooms.
+With more than one room, each room has only its own groups. The venue folder is there only when the schedule has more than one venue:
+
+```
+<venue>/
+  Blue Room/
+    2026-03-01/
+      02_Pyraminx_r1/
+      04_3x3x3_r1/          Sets B, D
+  Red Room/
+    2026-03-01/
+      01_2x2x2_r1/
+      03_3x3x3_r1/          Sets A, C
+```
+
+- The number in front is the order by start time, across all days and rooms. It is the same number as in the table on the page, so the numbers in one room can skip.
+- A round without groups has an empty folder.
 - Dates follow the venue's timezone.
 - Group 1 uses Set A, group 2 uses Set B, and so on. Groups that share one set are not supported.
 - Fewest Moves and Multiple Blindfolded have one folder per attempt (`_a1`, `_a2`), with Set A only. If an attempt is in more than one room, each room gets a copy of the same PDF, with a warning.
-- Characters that a folder name cannot hold, such as `/` and `:`, become `-` in venue and room names.
+- Characters that a folder name cannot hold, such as `/` and `:`, become `-` in venue and room names. A room or venue with the name `BACKUP` gets a `_` at the end, so that it stays apart from the backup folder.
 
 ## Backup scrambles
 
@@ -70,13 +88,7 @@ A backup zip is a second TNoodle zip with spare sets, for when a set cannot be u
 
 **What you get**
 
-`<competition name> - BACKUP Scrambles.zip`, with one folder per event:
-
-```
-3x3x3/
-  BACKUP 3x3x3 Round 1 Scramble Set A.pdf
-  BACKUP 3x3x3 Round 1 Scramble Set B.pdf
-```
+A folder `BACKUP` in the same result, with one folder per event: see [Result](#result). It is next to the rooms, or next to the venues if there are more than one.
 
 The round in the name is the one in the backup zip. Any set can stand in for any round of its event. The passcodes are copied together with the main ones, and Scramble Desk shows them behind a **Backup** button in each round.
 
@@ -115,10 +127,10 @@ With a backup zip:
 ./scramble-organizer -cli -zip "/path/to/scrambles.zip" -backup "/path/to/backup.zip"
 ```
 
-The program asks for the Competition ID, and for the zip password if there is one. The result goes into a folder named `scramble` next to the program, and the backup PDFs into `scramble BACKUP`.
+The program asks for the Competition ID, and for the zip password if there is one. The result goes into a folder named `scramble` next to the program, with the backup PDFs in `scramble/BACKUP`.
 
 - **This mode saves the passcodes on the computer**, in `scramble/sortedPasscode.txt`. Move that file off the computer before scramblers use it.
-- These folders must be empty or not exist yet. If one still has files from an earlier run, the program stops and changes nothing. Move the old folder to the Trash, then run again.
+- The folder `scramble` must be empty or not exist yet. If it still has files from an earlier run, the program stops and changes nothing. Move the old folder to the Trash, then run again.
 
 | Option | Meaning |
 |---|---|

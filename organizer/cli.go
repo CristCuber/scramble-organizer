@@ -12,9 +12,6 @@ import (
 // OutputDirName is the folder, next to the executable, that receives the sorted scrambles.
 const OutputDirName = "scramble"
 
-// BackupDirName is the folder, next to the executable, that receives the backup scrambles.
-const BackupDirName = "scramble BACKUP"
-
 // passcodeFileName is the passcode list that the terminal version leaves in the output folder.
 const passcodeFileName = "sortedPasscode.txt"
 
@@ -42,7 +39,6 @@ func RunCLI(zipPath, backupZipPath string) error {
 		ZipPath:       zipPath,
 		OutDir:        filepath.Join(exeDir, OutputDirName),
 		BackupZipPath: backupZipPath,
-		BackupOutDir:  filepath.Join(exeDir, BackupDirName),
 	}
 
 	if opts.ZipPath == "" {

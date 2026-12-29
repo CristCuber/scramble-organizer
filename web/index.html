@@ -176,7 +176,6 @@
   .steps dt { color: var(--muted); }
   .steps dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
   .steps p.missing { color: var(--warn-text); font-weight: 600; margin-bottom: 10px; }
-  .button.backup, .button.backup:hover { background: #c2410c; }
   button.solid { background: var(--button); color: #fff; }
   button.solid:hover { background: var(--button-hover); }
   button.quiet { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--field-line); }
@@ -282,16 +281,15 @@
         <p>Downloaded <b id="downloadName"></b>. It holds the locked PDFs only, no passcodes. If the download did not start, click “Download again”.</p>
       </li>
       <li class="backup" id="backupStep" hidden>
-        <strong>2. Backup PDFs</strong>
-        <p>Check that this is the right zip, and that its scrambles were never used:</p>
+        <strong>2. Check the backup PDFs</strong>
+        <p>They are in the folder BACKUP of the same download. Before you use it, check that this is the right backup zip, and that its scrambles were never used:</p>
         <dl>
           <dt>Name in the zip</dt><dd id="backupTitle"></dd>
           <dt>Generated</dt><dd id="backupDate"></dd>
           <dt>Sets</dt><dd id="backupSets"></dd>
         </dl>
         <p class="missing" id="backupMissing" hidden></p>
-        <p>The PDFs are in one folder per event, and every file name starts with BACKUP. Keep them apart from the main PDFs.</p>
-        <div class="actions"><a class="button backup" id="backupDownload" download>Download backup PDFs</a></div>
+        <p>If it is the wrong one, move the download to the Trash, choose another backup zip above and organize again.</p>
       </li>
       <li>
         <strong><span id="codesStep">2</span>. Passcodes for your phone</strong>
@@ -554,7 +552,7 @@ function el(tag, props = {}, children = []) {
 }
 
 // renderBackup shows the backup step and words the other steps for one or two zips.
-function renderBackup(backup, downloadUrl) {
+function renderBackup(backup) {
   $("backupStep").hidden = !backup;
   $("codesStep").textContent = backup ? 3 : 2;
   $("lastStep").textContent = backup ? 4 : 3;
@@ -571,7 +569,6 @@ function renderBackup(backup, downloadUrl) {
   $("backupSets").textContent = backup.events.map((e) => `${e.event}: ${e.sets}`).join(" · ");
   $("backupMissing").hidden = !missing.length;
   $("backupMissing").textContent = "No backup sets for: " + missing.join(", ");
-  $("backupDownload").href = downloadUrl;
   $("statSetsLabel").textContent = `PDFs, and ${backup.events.reduce((n, e) => n + e.sets, 0)} backup`;
 }
 
@@ -586,7 +583,7 @@ function renderResult(data) {
   setPasscodes(data.passcodes || "", data.lockedFile ? { file: data.lockedFile, name: data.lockedFileName, words: data.lockedWords } : null);
   $("statRounds").textContent = events.length;
   $("statSets").textContent = events.reduce((n, e) => n + (e.sets || []).length, 0);
-  renderBackup(r.backup, data.backupDownloadUrl);
+  renderBackup(r.backup);
   $("statDays").textContent = dates.length;
 
   const warnings = r.warnings || [];

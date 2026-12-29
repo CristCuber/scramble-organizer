@@ -33,7 +33,7 @@ var maxUploadBytes int64 = 1 << 30 // 1 GiB
 
 type server struct {
 	mu     sync.Mutex
-	latest []*download // the newest result, kept in memory only: PDFs, without passcodes
+	latest *download // the newest result, kept in memory only: PDFs, without passcodes
 }
 
 // download is a finished result waiting for the browser to fetch it.
@@ -84,9 +84,6 @@ type organizeResponse struct {
 	Result      *organizer.Result `json:"result,omitempty"`
 	DownloadURL string            `json:"downloadUrl,omitempty"`
 	FileName    string            `json:"fileName,omitempty"`
-	// Set only when there was a backup zip.
-	BackupDownloadURL string `json:"backupDownloadUrl,omitempty"`
-	BackupFileName    string `json:"backupFileName,omitempty"`
 
 	Passcodes string `json:"passcodes,omitempty"` // secret: for the page's copy button, never in the zip
 	// The same passcodes as a locked file for the phone, and the words that open it. The words are secret too.
@@ -161,7 +158,6 @@ func (s *server) handleOrganize(w http.ResponseWriter, r *http.Request) {
 		Password:      password,
 		OutDir:        outDir,
 		BackupZipPath: backupZipPath,
-		BackupOutDir:  filepath.Join(workDir, "backup"),
 	})
 	if err != nil {
 		writeJSON(w, http.StatusUnprocessableEntity, organizeResponse{
@@ -171,7 +167,7 @@ func (s *server) handleOrganize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	main, err := newDownload(outDir, result.CompetitionName+" - Sorted Scrambles.zip")
+	latest, err := newDownload(outDir, result.CompetitionName+" - Sorted Scrambles.zip")
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, organizeResponse{Error: "Could not create the result zip: " + err.Error()})
 		return
@@ -181,11 +177,10 @@ func (s *server) handleOrganize(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, organizeResponse{Error: "Could not lock the passcodes: " + err.Error()})
 		return
 	}
-	downloads := []*download{main}
 	resp := organizeResponse{
 		Result:      result,
-		DownloadURL: main.url(),
-		FileName:    main.fileName,
+		DownloadURL: latest.url(),
+		FileName:    latest.fileName,
 		Passcodes:   result.Passcodes,
 		LockedFile:  string(locked),
 		// Not the name that Scramble Desk gives its own locked files: those have other words.
@@ -193,19 +188,8 @@ func (s *server) handleOrganize(w http.ResponseWriter, r *http.Request) {
 		LockedWords:    words,
 	}
 
-	if result.Backup != nil {
-		backup, err := newDownload(result.Backup.OutDir, result.CompetitionName+" - BACKUP Scrambles.zip")
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, organizeResponse{Error: "Could not create the backup zip: " + err.Error()})
-			return
-		}
-		downloads = append(downloads, backup)
-		resp.BackupDownloadURL = backup.url()
-		resp.BackupFileName = backup.fileName
-	}
-
 	s.mu.Lock()
-	s.latest = downloads
+	s.latest = latest
 	s.mu.Unlock()
 
 	// The path points into the deleted temporary folder; the page does not need it.
@@ -226,16 +210,10 @@ func (d *download) url() string { return "/api/download?token=" + d.token }
 
 func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
-	latest := s.latest
+	d := s.latest
 	s.mu.Unlock()
 
-	var d *download
-	for _, candidate := range latest {
-		if candidate.token == r.URL.Query().Get("token") {
-			d = candidate
-		}
-	}
-	if d == nil {
+	if d == nil || d.token != r.URL.Query().Get("token") {
 		http.Error(w, "File not found. Please organize the scrambles again.", http.StatusNotFound)
 		return
 	}
@@ -246,17 +224,30 @@ func (s *server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	w.Write(d.data)
 }
 
-// zipDir zips every file under dir, with paths relative to dir.
+// zipDir zips every file and empty folder under dir, with paths relative to dir.
 func zipDir(dir string) ([]byte, error) {
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 
 	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
+		if err != nil || path == dir {
 			return err
 		}
 		rel, err := filepath.Rel(dir, path)
 		if err != nil {
+			return err
+		}
+		if entry.IsDir() {
+			// A round without groups has an empty folder, which a zip holds only as an entry of its own.
+			children, err := os.ReadDir(path)
+			if err != nil || len(children) > 0 {
+				return err
+			}
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+			_, err = zw.CreateHeader(&zip.FileHeader{Name: filepath.ToSlash(rel) + "/", Modified: info.ModTime()})
 			return err
 		}
 		info, err := entry.Info()
