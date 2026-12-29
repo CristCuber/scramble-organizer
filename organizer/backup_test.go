@@ -14,17 +14,17 @@ func TestParseBackupSet(t *testing.T) {
 	tests := []struct {
 		name  string
 		want  backupSet
-		label string
+		short string
 	}{
-		{"3x3x3 Round 2 Scramble Set B", backupSet{event: "3x3x3", round: 2, letter: "B"}, "3x3x3 Round 2 Set B"},
+		{"3x3x3 Round 2 Scramble Set B", backupSet{event: "3x3x3", round: 2, letter: "B"}, "Set B"},
 		{"3x3x3 Multiple Blindfolded Round 1 Scramble Set AA Attempt 3",
-			backupSet{event: "3x3x3 Multiple Blindfolded", round: 1, letter: "AA", attempt: 3}, "3x3x3 Multiple Blindfolded Round 1 Set AA Attempt 3"},
+			backupSet{event: "3x3x3 Multiple Blindfolded", round: 1, letter: "AA", attempt: 3}, "Set AA Attempt 3"},
 	}
 	for _, tt := range tests {
 		tt.want.name = tt.name
 		got, ok := parseBackupSet(tt.name)
-		if !ok || got != tt.want || got.label() != tt.label {
-			t.Errorf("parseBackupSet(%q) = %+v, %v, label %q", tt.name, got, ok, got.label())
+		if !ok || got != tt.want || got.shortName() != tt.short {
+			t.Errorf("parseBackupSet(%q) = %+v, %v, short name %q", tt.name, got, ok, got.shortName())
 		}
 	}
 	for _, name := range []string{"", "notes", "3x3x3 Scramble Set A", "3x3x3 Round 1 Scramble Set A (1)"} {
@@ -115,6 +115,7 @@ func TestRunWithBackup(t *testing.T) {
 
 			// core.test.mjs in the scramble-desk.github.io repo reads a copy of this file. Update both when the format changes.
 			assertFile(t, filepath.Join("testdata", "passcodes-backup.txt"), result.Passcodes)
+			assertLocked(t, filepath.Join("testdata", "passcodes-locked.txt"), result)
 
 			wantWarnings := []string{
 				`no passcode found for "3x3x3 Fewest Moves Round 1 Scramble Set A Attempt 1", so this PDF cannot be opened until you find its passcode`,
