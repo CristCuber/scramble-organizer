@@ -19,6 +19,9 @@ import (
 // backupPrefix starts the file name of every backup PDF: opened, it can look the same as a main one.
 const backupPrefix = "BACKUP "
 
+// backupDirName is the folder, next to the rooms or venues, that holds the backup PDFs.
+const backupDirName = "BACKUP"
+
 var (
 	// ErrNotTNoodleZip means the backup zip has no Computer Display PDFs in it.
 	ErrNotTNoodleZip = errors.New("not a TNoodle zip")

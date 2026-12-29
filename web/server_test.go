@@ -114,7 +114,7 @@ func TestZipDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := readZip(t, data)
-	want := map[string]string{"top.txt": "top", "a/b/deep.pdf": "deep"}
+	want := map[string]string{"top.txt": "top", "a/b/deep.pdf": "deep", "empty/": ""}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("zip contents = %v, want %v", got, want)
 	}
@@ -140,21 +140,12 @@ func TestHandleDownload(t *testing.T) {
 		t.Errorf("no result yet: status = %d, want 404", rec.Code)
 	}
 
-	s.latest = []*download{
-		{token: "good", fileName: "ผล การแข่ง.zip", data: []byte("zipdata")},
-		{token: "backup", fileName: "b.zip", data: []byte("backupdata")},
-	}
+	s.latest = &download{token: "good", fileName: "ผล การแข่ง.zip", data: []byte("zipdata")}
 
 	rec = httptest.NewRecorder()
 	s.handleDownload(rec, httptest.NewRequest(http.MethodGet, "/api/download?token=bad", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("wrong token: status = %d, want 404", rec.Code)
-	}
-
-	rec = httptest.NewRecorder()
-	s.handleDownload(rec, httptest.NewRequest(http.MethodGet, "/api/download?token=backup", nil))
-	if rec.Code != http.StatusOK || rec.Body.String() != "backupdata" {
-		t.Errorf("backup: status = %d, body = %q", rec.Code, rec.Body.String())
 	}
 
 	rec = httptest.NewRecorder()
@@ -224,7 +215,7 @@ func TestHandleOrganizeSuccess(t *testing.T) {
 		t.Fatalf("result = %+v", resp.Result)
 	}
 	// The page reads these fields by name to build its schedule table.
-	for _, field := range []string{`"event":"3x3x3"`, `"round":1`, `"folder":"1_3x3x3_r1"`} {
+	for _, field := range []string{`"event":"3x3x3"`, `"round":1`, `"folder":"01_3x3x3_r1"`} {
 		if !strings.Contains(rec.Body.String(), field) {
 			t.Errorf("response JSON lacks %s: %s", field, rec.Body.String())
 		}
@@ -258,7 +249,7 @@ func TestHandleOrganizeSuccess(t *testing.T) {
 	}
 	got := readZip(t, dl.Body.Bytes())
 	want := map[string]string{
-		"Main Venue/Main Room/2026-03-01/1_3x3x3_r1/3x3x3 Round 1 Scramble Set A.pdf": "pdf A",
+		"Main Room/2026-03-01/01_3x3x3_r1/3x3x3 Round 1 Scramble Set A.pdf": "pdf A",
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("download contents = %v, want %v", got, want)
@@ -285,25 +276,21 @@ func TestHandleOrganizeBackup(t *testing.T) {
 			t.Errorf("response JSON lacks %s: %s", field, rec.Body.String())
 		}
 	}
-	if resp.BackupFileName != "Test Open 2026 - BACKUP Scrambles.zip" {
-		t.Errorf("backupFileName = %q", resp.BackupFileName)
-	}
 	if !strings.HasSuffix(resp.Passcodes, "\nBackup sets | Spare\n3x3x3 Round 4 Set B: b333b\n") {
 		t.Errorf("passcodes = %q", resp.Passcodes)
 	}
 
-	for url, want := range map[string]string{
-		resp.DownloadURL:       "map[Main Venue/Main Room/2026-03-01/1_3x3x3_r1/3x3x3 Round 1 Scramble Set A.pdf:pdf A]",
-		resp.BackupDownloadURL: "map[3x3x3/BACKUP 3x3x3 Round 4 Scramble Set B.pdf:pdf B]",
-	} {
-		dl := httptest.NewRecorder()
-		s.handleDownload(dl, httptest.NewRequest(http.MethodGet, url, nil))
-		if dl.Code != http.StatusOK {
-			t.Fatalf("download %s: status = %d", url, dl.Code)
-		}
-		if got := fmt.Sprint(readZip(t, dl.Body.Bytes())); got != want {
-			t.Errorf("download contents = %s, want %s", got, want)
-		}
+	dl := httptest.NewRecorder()
+	s.handleDownload(dl, httptest.NewRequest(http.MethodGet, resp.DownloadURL, nil))
+	if dl.Code != http.StatusOK {
+		t.Fatalf("download status = %d", dl.Code)
+	}
+	want := map[string]string{
+		"BACKUP/3x3x3/BACKUP 3x3x3 Round 4 Scramble Set B.pdf":              "pdf B",
+		"Main Room/2026-03-01/01_3x3x3_r1/3x3x3 Round 1 Scramble Set A.pdf": "pdf A",
+	}
+	if got := readZip(t, dl.Body.Bytes()); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("download contents = %v, want %v", got, want)
 	}
 
 	// A wrong password for the backup zip must point at the password field too.

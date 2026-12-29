@@ -67,8 +67,8 @@ type Options struct {
 
 	// BackupZipPath is an optional second TNoodle zip with spare sets. It can be made for
 	// any competition or by hand, but must have the same password as the main zip.
+	// Its PDFs go into the folder backupDirName in OutDir.
 	BackupZipPath string
-	BackupOutDir  string // folder that receives the backup PDFs, with the same rule as OutDir
 }
 
 // Result summarises what Run produced.
@@ -99,21 +99,16 @@ type EventResult struct {
 }
 
 // Run sorts the computer-display PDFs of opts.ZipPath into
-// OutDir/<venue>/<room>/<date>/<order>_<event>_r<round> and returns the
+// OutDir/<room>/<date>/<order>_<event>_r<round>, with a <venue> folder above
+// the rooms when the schedule has more than one venue, and returns the
 // passcodes in schedule order in Result.Passcodes. With opts.BackupZipPath it
-// also sorts that zip into BackupOutDir/<event>. A failed run leaves both folders as they were.
+// also sorts that zip into OutDir/BACKUP/<event>. A failed run leaves OutDir as it was.
 func Run(opts Options) (*Result, error) {
 	outDir, err := prepareOutDir(opts.OutDir)
 	if err != nil {
 		return nil, err
 	}
 	hasBackup := opts.BackupZipPath != ""
-	var backupOutDir string
-	if hasBackup {
-		if backupOutDir, err = prepareOutDir(opts.BackupOutDir); err != nil {
-			return nil, err
-		}
-	}
 
 	if err := checkPassword(opts.ZipPath, opts.Password); err != nil {
 		return nil, err
@@ -164,7 +159,6 @@ func Run(opts Options) (*Result, error) {
 		return nil, err
 	}
 
-	sortedBackupDir := filepath.Join(extractDir, "sorted_backup")
 	if hasBackup {
 		title, err := findBackupTitle(opts.BackupZipPath)
 		if err != nil {
@@ -180,20 +174,15 @@ func Run(opts Options) (*Result, error) {
 		result.Backup = &BackupResult{
 			Name:      title,
 			Generated: readGenerated(opts.BackupZipPath, title, opts.Password),
-			OutDir:    backupOutDir,
+			OutDir:    filepath.Join(outDir, backupDirName),
 		}
-		if err := sortBackup(events, backup, sortedBackupDir, result); err != nil {
+		if err := sortBackup(events, backup, filepath.Join(sortedDir, backupDirName), result); err != nil {
 			return nil, &BackupError{err}
 		}
 	}
 
 	if err := moveContents(sortedDir, outDir); err != nil {
 		return nil, err
-	}
-	if hasBackup {
-		if err := moveContents(sortedBackupDir, backupOutDir); err != nil {
-			return nil, err
-		}
 	}
 	result.Passcodes = result.list.text()
 	return result, nil
@@ -390,6 +379,15 @@ func readPasscodes(path string) (map[string]string, error) {
 func writeOutput(events []EventDetail, passcodes map[string]string, displayDir, sortedDir string, result *Result) error {
 	result.list = passcodeList{Competition: oneLine(result.CompetitionName), Done: []int{}}
 
+	venues := make(map[string]bool)
+	for _, event := range events {
+		venues[event.EventVenue] = true
+	}
+	orderWidth := len(strconv.Itoa(len(events)))
+	if orderWidth < 2 {
+		orderWidth = 2
+	}
+
 	placed := make(map[string]string) // attempt's file name -> where it is now
 	for i, event := range events {
 		date := event.EventStartTime.Format(dateLayout)
@@ -401,9 +399,14 @@ func writeOutput(events []EventDetail, passcodes map[string]string, displayDir, 
 			Event:   event.EventName,
 			Round:   event.EventRound,
 			Attempt: event.EventAttempt,
-			Folder:  strconv.Itoa(i+1) + "_" + event.folderName(),
+			// Zeros in front keep the order right in programs that sort names letter by letter.
+			Folder: fmt.Sprintf("%0*d_%s", orderWidth, i+1, event.folderName()),
 		}
-		eventDir := filepath.Join(sortedDir, safeFolderName(er.Venue), safeFolderName(er.Room), date, er.Folder)
+		place := topFolderName(er.Room)
+		if len(venues) > 1 {
+			place = filepath.Join(topFolderName(er.Venue), safeFolderName(er.Room))
+		}
+		eventDir := filepath.Join(sortedDir, place, date, er.Folder)
 		if err := os.MkdirAll(eventDir, os.ModePerm); err != nil {
 			return err
 		}
@@ -476,6 +479,15 @@ func safeFolderName(name string) string {
 	name = strings.TrimRight(strings.TrimSpace(name), ". ")
 	if name == "" {
 		return "_"
+	}
+	return name
+}
+
+// topFolderName is safeFolderName for a folder that sits next to the backup folder, and must not be the same one.
+func topFolderName(name string) string {
+	name = safeFolderName(name)
+	if strings.EqualFold(name, backupDirName) { // macOS and Windows ignore the case
+		return name + "_"
 	}
 	return name
 }

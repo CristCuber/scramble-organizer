@@ -395,11 +395,11 @@ func TestRun(t *testing.T) {
 	}
 
 	wantEvents := []EventResult{
-		{Order: 1, Date: "2026-03-01", Venue: "Main Venue", Room: "Main Room", Event: "2x2x2", Round: 1, Folder: "1_2x2x2_r1",
+		{Order: 1, Date: "2026-03-01", Venue: "Main Venue", Room: "Main Room", Event: "2x2x2", Round: 1, Folder: "01_2x2x2_r1",
 			Sets: []string{"2x2x2 Round 1 Scramble Set A"}},
-		{Order: 2, Date: "2026-03-01", Venue: "Main Venue", Room: "Main Room", Event: "3x3x3", Round: 1, Folder: "2_3x3x3_r1",
+		{Order: 2, Date: "2026-03-01", Venue: "Main Venue", Room: "Main Room", Event: "3x3x3", Round: 1, Folder: "02_3x3x3_r1",
 			Sets: []string{"3x3x3 Round 1 Scramble Set A", "3x3x3 Round 1 Scramble Set B"}},
-		{Order: 3, Date: "2026-03-02", Venue: "Main Venue", Room: "Main Room", Event: "3x3x3 Fewest Moves", Round: 1, Attempt: 1, Folder: "3_3x3x3 Fewest Moves_r1_a1",
+		{Order: 3, Date: "2026-03-02", Venue: "Main Venue", Room: "Main Room", Event: "3x3x3 Fewest Moves", Round: 1, Attempt: 1, Folder: "03_3x3x3 Fewest Moves_r1_a1",
 			Sets: []string{"3x3x3 Fewest Moves Round 1 Scramble Set A Attempt 1"}},
 	}
 	if !reflect.DeepEqual(result.Events, wantEvents) {
@@ -413,7 +413,7 @@ func TestRun(t *testing.T) {
 
 	for _, ev := range wantEvents {
 		for _, set := range ev.Sets {
-			assertFile(t, filepath.Join(outDir, ev.Venue, ev.Room, ev.Date, ev.Folder, set+".pdf"), "pdf:"+set)
+			assertFile(t, filepath.Join(outDir, ev.Room, ev.Date, ev.Folder, set+".pdf"), "pdf:"+set)
 		}
 	}
 
@@ -512,14 +512,14 @@ func TestRunAttemptInTwoRooms(t *testing.T) {
 		t.Fatal(err)
 	}
 	const set = "3x3x3 Fewest Moves Round 1 Scramble Set A Attempt 1"
-	assertFile(t, filepath.Join(outDir, "Main Venue", "Main Room", "2026-03-02", "3_3x3x3 Fewest Moves_r1_a1", set+".pdf"), "pdf:"+set)
-	assertFile(t, filepath.Join(outDir, "Main Venue", "Side Room", "2026-03-02", "4_3x3x3 Fewest Moves_r1_a1", set+".pdf"), "pdf:"+set)
+	assertFile(t, filepath.Join(outDir, "Main Room", "2026-03-02", "03_3x3x3 Fewest Moves_r1_a1", set+".pdf"), "pdf:"+set)
+	assertFile(t, filepath.Join(outDir, "Side Room", "2026-03-02", "04_3x3x3 Fewest Moves_r1_a1", set+".pdf"), "pdf:"+set)
 
 	// The phone lists the attempt under both rooms.
 	if n := strings.Count(result.Passcodes, "3x3x3 Fewest Moves Round 1 Attempt 1:"); n != 2 {
 		t.Errorf("the attempt is %d times in the passcode list, want 2:\n%s", n, result.Passcodes)
 	}
-	want := `3x3x3 Fewest Moves Round 1 Attempt 1 is in the WCA schedule more than once, so the same PDF is also in folder "4_3x3x3 Fewest Moves_r1_a1"`
+	want := `3x3x3 Fewest Moves Round 1 Attempt 1 is in the WCA schedule more than once, so the same PDF is also in folder "04_3x3x3 Fewest Moves_r1_a1"`
 	if len(result.Warnings) != 2 || result.Warnings[1] != want { // the first one is about its missing passcode
 		t.Errorf("warnings = %q, want the second to be %q", result.Warnings, want)
 	}
@@ -542,6 +542,10 @@ func TestRunUnsafePlaceNames(t *testing.T) {
 	comp := testCompetition()
 	comp.Schedule.Venues[0].VenueName = "Mall: Floor 2"
 	comp.Schedule.Venues[0].Rooms[0].RoomName = "Hall A/B"
+	// Venue folders are only there with more than one venue. This one has a round without groups.
+	comp.Schedule.Venues = append(comp.Schedule.Venues, Venue{VenueName: "Annex", Timezone: "Asia/Bangkok", Rooms: []Room{{
+		RoomName: "Room 1", Activities: []Activity{{ActivityCode: "clock-r1", StartTime: time.Date(2026, 3, 1, 20, 0, 0, 0, time.UTC)}},
+	}}})
 	serveCompetition(t, comp)
 	dir := t.TempDir()
 	zipPath := writeScrambleZip(t, filepath.Join(dir, "in.zip"), "Test Open 2026", "")
@@ -551,10 +555,27 @@ func TestRunUnsafePlaceNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertFile(t, filepath.Join(outDir, "Mall- Floor 2", "Hall A-B", "2026-03-01", "1_2x2x2_r1", "2x2x2 Round 1 Scramble Set A.pdf"), "pdf:2x2x2 Round 1 Scramble Set A")
+	assertFile(t, filepath.Join(outDir, "Mall- Floor 2", "Hall A-B", "2026-03-01", "01_2x2x2_r1", "2x2x2 Round 1 Scramble Set A.pdf"), "pdf:2x2x2 Round 1 Scramble Set A")
+	if info, err := os.Stat(filepath.Join(outDir, "Annex", "Room 1", "2026-03-02", "04_Clock_r1")); err != nil || !info.IsDir() {
+		t.Errorf("second venue's folder: %v", err)
+	}
 	// Only the folders change: the page still shows the real names.
 	if ev := result.Events[0]; ev.Venue != "Mall: Floor 2" || ev.Room != "Hall A/B" {
 		t.Errorf("venue, room = %q, %q", ev.Venue, ev.Room)
+	}
+}
+
+func TestWriteOutputOrderWidth(t *testing.T) {
+	events := make([]EventDetail, 100)
+	for i := range events {
+		events[i] = EventDetail{EventCode: "clock", EventName: "Clock", EventRound: 1}
+	}
+	var result Result
+	if err := writeOutput(events, nil, t.TempDir(), t.TempDir(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if first, last := result.Events[0].Folder, result.Events[99].Folder; first != "001_Clock_r1" || last != "100_Clock_r1" {
+		t.Errorf("folders = %q ... %q", first, last)
 	}
 }
 
@@ -582,7 +603,7 @@ func TestRunOutputNotEmpty(t *testing.T) {
 		t.Errorf("second run: err = %v, want ErrOutputNotEmpty with the folder", err)
 	}
 	set := "2x2x2 Round 1 Scramble Set A"
-	assertFile(t, filepath.Join(opts.OutDir, "Main Venue", "Main Room", "2026-03-01", "1_2x2x2_r1", set+".pdf"), "pdf:"+set)
+	assertFile(t, filepath.Join(opts.OutDir, "Main Room", "2026-03-01", "01_2x2x2_r1", set+".pdf"), "pdf:"+set)
 }
 
 func TestRunLeftOutWarnings(t *testing.T) {
@@ -777,7 +798,7 @@ func TestRunFTO(t *testing.T) {
 		t.Errorf("passcodes = %q, want them to have %q", res.Passcodes, want)
 	}
 	for _, set := range []string{setA, setB} {
-		found, _ := filepath.Glob(filepath.Join(outDir, "*", "*", "*", "1_Face Turning Octahedron_r1", set+".pdf"))
+		found, _ := filepath.Glob(filepath.Join(outDir, "*", "*", "01_Face Turning Octahedron_r1", set+".pdf"))
 		if len(found) != 1 {
 			t.Errorf("%s.pdf is in %v, want it once in the folder of round 1", set, found)
 		}
