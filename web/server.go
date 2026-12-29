@@ -88,7 +88,12 @@ type organizeResponse struct {
 	BackupDownloadURL string `json:"backupDownloadUrl,omitempty"`
 	BackupFileName    string `json:"backupFileName,omitempty"`
 
-	Passcodes    string `json:"passcodes,omitempty"` // secret: for the page's copy button, never in the zip
+	Passcodes string `json:"passcodes,omitempty"` // secret: for the page's copy button, never in the zip
+	// The same passcodes as a locked file for the phone, and the words that open it. The words are secret too.
+	LockedFile     string `json:"lockedFile,omitempty"`
+	LockedFileName string `json:"lockedFileName,omitempty"`
+	LockedWords    string `json:"lockedWords,omitempty"`
+
 	Error        string `json:"error,omitempty"`
 	NeedPassword bool   `json:"needPassword,omitempty"`
 }
@@ -171,12 +176,21 @@ func (s *server) handleOrganize(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, organizeResponse{Error: "Could not create the result zip: " + err.Error()})
 		return
 	}
+	locked, words, err := result.LockPasscodes()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, organizeResponse{Error: "Could not lock the passcodes: " + err.Error()})
+		return
+	}
 	downloads := []*download{main}
 	resp := organizeResponse{
 		Result:      result,
 		DownloadURL: main.url(),
 		FileName:    main.fileName,
 		Passcodes:   result.Passcodes,
+		LockedFile:  string(locked),
+		// Not the name that Scramble Desk gives its own locked files: those have other words.
+		LockedFileName: result.CompetitionName + " - Locked Passcodes from Organizer.txt",
+		LockedWords:    words,
 	}
 
 	if result.Backup != nil {

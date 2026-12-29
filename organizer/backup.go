@@ -71,9 +71,12 @@ func parseBackupSet(name string) (backupSet, bool) {
 	return set, true
 }
 
-// label is the set's line label in the passcode list, e.g. "3x3x3 Round 1 Set A".
-func (s backupSet) label() string {
-	return strings.Replace(s.name, " Scramble Set ", " Set ", 1)
+// shortName is the set's name in the passcode list, e.g. "Set A" or "Set A Attempt 1".
+func (s backupSet) shortName() string {
+	if s.attempt > 0 {
+		return fmt.Sprintf("Set %s Attempt %d", s.letter, s.attempt)
+	}
+	return "Set " + s.letter
 }
 
 func (s backupSet) before(other backupSet) bool {
@@ -90,7 +93,7 @@ func (s backupSet) before(other backupSet) bool {
 
 // sortBackup moves the PDFs of an unpacked backup zip into sortedDir/<event>.
 // The rounds and sets need not match the schedule: any set can stand in for
-// any round of its event. It adds the passcodes to result.Passcodes.
+// any round of its event. It adds the passcodes to result.list.
 func sortBackup(events []EventDetail, zipped *unpackedZip, sortedDir string, result *Result) error {
 	entries, err := os.ReadDir(zipped.displayDir)
 	if err != nil {
@@ -123,8 +126,7 @@ func sortBackup(events []EventDetail, zipped *unpackedZip, sortedDir string, res
 		return ErrNoBackupSets
 	}
 
-	var list strings.Builder
-	fmt.Fprintf(&list, "\n%s%s\n", backupHeader, oneLine(result.Backup.Name))
+	list := &passcodeBackup{Name: oneLine(result.Backup.Name)}
 
 	seen := make(map[string]bool)
 	for _, event := range events { // in schedule order
@@ -153,7 +155,7 @@ func sortBackup(events []EventDetail, zipped *unpackedZip, sortedDir string, res
 			if passcode == "" {
 				result.Warnings = append(result.Warnings, fmt.Sprintf("no passcode found for %q, so this PDF cannot be opened until you find its passcode", backupPrefix+set.name))
 			}
-			fmt.Fprintf(&list, "%s: %s\n", set.label(), passcode)
+			list.Sets = append(list.Sets, passcodeSet{Event: set.event, Round: set.round, Name: set.shortName(), Code: passcode})
 		}
 		result.Backup.Events = append(result.Backup.Events, BackupEvent{Event: name, Sets: len(sets[name])})
 	}
@@ -167,8 +169,7 @@ func sortBackup(events []EventDetail, zipped *unpackedZip, sortedDir string, res
 		result.Warnings = append(result.Warnings, fmt.Sprintf("the backup zip has %s, which is not in the WCA schedule, so it was left out", name))
 	}
 
-	// The phone must not read a list with backup sets as one without them.
-	result.Passcodes = passcodeHeaderWithBackup + strings.TrimPrefix(result.Passcodes, passcodeHeader) + list.String()
+	result.list.Backup, result.list.Used = list, &[]map[string]int{}
 	return nil
 }
 
