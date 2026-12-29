@@ -322,7 +322,7 @@ func TestGetWCIF(t *testing.T) {
 		if comp.CompetitionName != "Test Open 2026" || len(comp.Schedule.Venues) != 1 {
 			t.Errorf("competition = %+v", comp)
 		}
-		if want := "/api/v0/competitions/Test%20Open%2F2026/wcif/public"; gotPath != want {
+		if want := "/api/v0/competitions/Test%20Open%2F2026/wcif/version/2"; gotPath != want {
 			t.Errorf("path = %q, want %q (id must be escaped)", gotPath, want)
 		}
 	})
