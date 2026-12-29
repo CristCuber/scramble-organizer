@@ -1,5 +1,7 @@
 # Scramble Organizer
 
+**English** | [ภาษาไทย](README.th.md)
+
 Sorts the Computer Display PDFs from a TNoodle scramble zip into folders that follow the competition schedule on the WCA website. It keeps the passcodes apart from the PDFs, so they do not stay on the computer that scramblers use.
 
 ## Before the competition
