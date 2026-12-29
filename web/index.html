@@ -180,6 +180,12 @@
   button.solid:hover { background: var(--button-hover); }
   button.quiet { background: transparent; color: var(--text); box-shadow: inset 0 0 0 1px var(--field-line); }
   .steps button:disabled { opacity: .55; cursor: default; }
+  .ways { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+  .way { display: flex; flex-direction: column; border-radius: 10px; padding: 14px; background: var(--bg); }
+  .way b { font-size: 15px; }
+  .way p { flex: 1; margin-bottom: 12px; }
+  .words { margin-top: 12px; border-radius: 10px; padding: 14px 16px; background: var(--warn-bg); }
+  .words code { display: block; margin: 4px 0; font: 700 22px/1.4 ui-monospace, Menlo, Consolas, monospace; }
   .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 20px 0; }
   .stat { border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
   .stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
@@ -205,6 +211,7 @@
     .card { padding: 18px; }
     th.round { width: 5em; }
     th.sets { width: 5.25em; }
+    .ways { grid-template-columns: 1fr; }
     /* No room for a Room column: show it under the event name. */
     th.place, td.place { display: none; }
     .place-inline { display: block; }
@@ -287,16 +294,32 @@
       </li>
       <li>
         <strong><span id="codesStep">2</span>. Passcodes for your phone</strong>
-        <p><span id="codesIntro">Copy them here</span>, then paste them in Scramble Desk on your phone (scramble-desk.github.io). Do this before scramblers use this computer.</p>
+        <p>Open Scramble Desk on your phone (scramble-desk.github.io), then use one of these ways. <span id="codesBackup">Both include the backup passcodes. </span>Do this before scramblers use this computer.</p>
+        <div class="ways">
+          <div class="way">
+            <b>Copy and paste</b>
+            <p>When this computer and your phone share a clipboard, such as a Mac and an iPhone.</p>
+            <button type="button" class="solid" id="copyCodes">Copy passcodes</button>
+          </div>
+          <div class="way">
+            <b>Locked file</b>
+            <p>For any other phone. Send the file to it, then press “Open from a file” in Scramble Desk.</p>
+            <button type="button" class="solid" id="lockCodes">Download locked file</button>
+          </div>
+        </div>
+        <div class="words" id="lockedWords" role="status" hidden>
+          <strong>Write down these 4 words</strong>
+          <code id="words"></code>
+          <p>They open the file on the phone. Do not send them together with the file, and do not leave them on this computer.</p>
+        </div>
         <div class="actions">
-          <button type="button" class="solid" id="copyCodes">Copy passcodes</button>
-          <button type="button" class="quiet" id="clearCodes" disabled>I pasted them: clear from this page</button>
+          <button type="button" class="quiet" id="clearCodes" disabled>They are on my phone: clear from this page</button>
         </div>
         <p id="codesStatus" role="status"></p>
       </li>
       <li>
         <strong><span id="lastStep">3</span>. Before scramblers use this computer</strong>
-        <p><span id="moveZip"></span> If you use a clipboard history, delete them there. Then close this page and the program.</p>
+        <p><span id="moveZip"></span> If you use a clipboard history, delete the passcodes there. Then close this page and the program.</p>
       </li>
     </ol>
 
@@ -461,11 +484,19 @@ form.addEventListener("submit", async (e) => {
 // ---- Passcodes: kept in this page only until they are on the phone ----
 
 let passcodes = "";
+let locked = null; // the same passcodes as a locked file: { file, name, words }
+let isCopied = false;
 
-function setPasscodes(text) {
+function setPasscodes(text, lockedFile = null) {
   passcodes = text;
+  locked = lockedFile;
+  isCopied = false;
   $("copyCodes").disabled = !text;
   $("copyCodes").textContent = "Copy passcodes";
+  $("lockCodes").disabled = !locked;
+  $("lockCodes").textContent = "Download locked file";
+  $("lockedWords").hidden = true;
+  $("words").textContent = "";
   $("clearCodes").disabled = true;
   $("codesStatus").textContent = "";
 }
@@ -473,6 +504,7 @@ function setPasscodes(text) {
 $("copyCodes").addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(passcodes);
+    isCopied = true;
     $("copyCodes").textContent = "Copy again";
     $("codesStatus").textContent = "Copied. Paste them on your phone now.";
     $("clearCodes").disabled = false;
@@ -481,16 +513,32 @@ $("copyCodes").addEventListener("click", async () => {
   }
 });
 
+$("lockCodes").addEventListener("click", () => {
+  const link = el("a", { href: URL.createObjectURL(new Blob([locked.file], { type: "text/plain" })), download: locked.name });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+  $("words").textContent = locked.words;
+  $("lockedWords").hidden = false;
+  $("lockCodes").textContent = "Download again";
+  $("codesStatus").textContent = `Downloaded “${locked.name}”. Send it to your phone now.`;
+  $("clearCodes").disabled = false;
+});
+
 $("clearCodes").addEventListener("click", async () => {
+  const wasCopied = isCopied;
   let cleared = true;
-  try {
-    await navigator.clipboard.writeText(" ");
-  } catch {
-    cleared = false;
+  if (wasCopied) {
+    try {
+      await navigator.clipboard.writeText(" ");
+    } catch {
+      cleared = false;
+    }
   }
   setPasscodes("");
-  $("codesStatus").textContent = cleared
-    ? "Cleared from this page and the clipboard. To copy them again, organize the scrambles again."
+  $("codesStatus").textContent = !wasCopied
+    ? "Cleared from this page. To get them again, organize the scrambles again: the new file then has new words."
+    : cleared
+    ? "Cleared from this page and the clipboard. To get them again, organize the scrambles again."
     : "Cleared from this page, but not from the clipboard: copy any other text to replace it.";
 });
 
@@ -509,10 +557,10 @@ function renderBackup(backup, downloadUrl) {
   $("backupStep").hidden = !backup;
   $("codesStep").textContent = backup ? 3 : 2;
   $("lastStep").textContent = backup ? 4 : 3;
-  $("codesIntro").textContent = backup ? "Copy the main and backup passcodes together" : "Copy them here";
+  $("codesBackup").hidden = !backup;
   $("moveZip").textContent = backup
-    ? "Move both TNoodle zips off this computer: they hold the passcodes too."
-    : "Move the TNoodle zip off this computer: it holds the passcodes too.";
+    ? "Move both TNoodle zips off this computer: they hold the passcodes too. If you downloaded the locked file, move it off as well."
+    : "Move the TNoodle zip off this computer: it holds the passcodes too. If you downloaded the locked file, move it off as well.";
   $("statSetsLabel").textContent = "PDFs";
   if (!backup) return;
 
@@ -534,7 +582,7 @@ function renderResult(data) {
   $("compName").textContent = r.competitionName;
   $("downloadName").textContent = data.fileName;
   $("download").href = data.downloadUrl;
-  setPasscodes(data.passcodes || "");
+  setPasscodes(data.passcodes || "", data.lockedFile ? { file: data.lockedFile, name: data.lockedFileName, words: data.lockedWords } : null);
   $("statRounds").textContent = events.length;
   $("statSets").textContent = events.reduce((n, e) => n + (e.sets || []).length, 0);
   renderBackup(r.backup, data.backupDownloadUrl);

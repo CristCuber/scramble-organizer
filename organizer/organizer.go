@@ -81,7 +81,8 @@ type Result struct {
 
 	// Passcodes lists the secret passcodes in schedule order, as text for Scramble Desk on the phone.
 	// Run keeps it in memory only, so that it never sits next to the PDFs by accident.
-	Passcodes string `json:"-"`
+	Passcodes string       `json:"-"`
+	list      passcodeList // the same, for LockPasscodes
 }
 
 // EventResult is one scheduled event folder.
@@ -194,6 +195,7 @@ func Run(opts Options) (*Result, error) {
 			return nil, err
 		}
 	}
+	result.Passcodes = result.list.text()
 	return result, nil
 }
 
@@ -384,10 +386,9 @@ func readPasscodes(path string) (map[string]string, error) {
 }
 
 // writeOutput moves every event's PDFs into its folder under sortedDir and
-// lists the passcodes, grouped by scheduled round, in result.Passcodes.
+// lists the passcodes, grouped by scheduled round, in result.list.
 func writeOutput(events []EventDetail, passcodes map[string]string, displayDir, sortedDir string, result *Result) error {
-	var list strings.Builder
-	fmt.Fprintf(&list, "%s%s\n", passcodeHeader, oneLine(result.CompetitionName))
+	result.list = passcodeList{Competition: oneLine(result.CompetitionName), Done: []int{}}
 
 	placed := make(map[string]string) // attempt's file name -> where it is now
 	for i, event := range events {
@@ -408,8 +409,13 @@ func writeOutput(events []EventDetail, passcodes map[string]string, displayDir, 
 		}
 
 		sets := event.scrambleSets()
-		if len(sets) > 0 {
-			fmt.Fprintf(&list, "\n%s | %s | %s\n", event.EventStartTime.Format(dateLayout+" 15:04"), oneLine(er.Venue), oneLine(er.Room))
+		round := passcodeRound{
+			Date:  date,
+			Time:  event.EventStartTime.Format("15:04"),
+			Venue: oneLine(er.Venue),
+			Room:  oneLine(er.Room),
+			Event: er.Event,
+			Round: er.Round,
 		}
 		for _, set := range sets {
 			fileName := set.name + ".pdf"
@@ -433,7 +439,10 @@ func writeOutput(events []EventDetail, passcodes map[string]string, displayDir, 
 			if !ok && !repeated {
 				result.Warnings = append(result.Warnings, fmt.Sprintf("no passcode found for %q, so this PDF cannot be opened until you find its passcode", set.name))
 			}
-			fmt.Fprintf(&list, "%s: %s\n", set.label, passcode)
+			round.Sets = append(round.Sets, passcodeSet{Name: strings.TrimPrefix(set.label, event.roundName()+" "), Code: passcode})
+		}
+		if len(round.Sets) > 0 {
+			result.list.Rounds = append(result.list.Rounds, round)
 		}
 
 		result.Events = append(result.Events, er)
@@ -444,7 +453,6 @@ func writeOutput(events []EventDetail, passcodes map[string]string, displayDir, 
 		return err
 	}
 	result.Warnings = append(result.Warnings, missing...)
-	result.Passcodes = list.String()
 	return nil
 }
 

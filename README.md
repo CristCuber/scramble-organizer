@@ -17,10 +17,21 @@ Sorts the Computer Display PDFs from a TNoodle scramble zip into folders that fo
 4. Click **Organize scrambles**. The sorted PDFs download as `<competition name> - Sorted Scrambles.zip`.
 5. Read the warnings, if there are any.
 6. With a backup zip: check its name, date and number of sets, then click **Download backup PDFs**.
-7. Click **Copy passcodes** and paste them in the [Scramble Desk](https://scramble-desk.github.io) on your phone. Then clear them from the page.
-8. Before scramblers use the computer, move the TNoodle zips off it: they hold the passcodes too. Then close the page and the program.
+7. Bring the passcodes to [Scramble Desk](https://scramble-desk.github.io) on your phone, in one of the two ways below. Then clear them from the page.
+8. Before scramblers use the computer, move the TNoodle zips off it: they hold the passcodes too. Move the locked file off it as well, if you downloaded it. Then close the page and the program.
 
 The page runs on your computer only (`127.0.0.1`). The scrambles and passcodes are not uploaded anywhere; only the Competition ID goes to the WCA website.
+
+### Bring the passcodes to your phone
+
+- **Copy and paste**, when the computer and the phone share a clipboard, such as a Mac and an iPhone. Click **Copy passcodes**, then press **Paste scramble passcodes** on the phone. The phone then shows how many sets it found: compare that with **PDFs** in the result on the computer.
+- **Locked file**, for any other phone. Click **Download locked file** and write down the 4 words. Send the file to the phone, press **Open from a file** there, and type the words.
+
+The locked file can go through a chat or email, because it opens only with the words. Never send the words together with the file. You can give the same file to every Delegate, and tell them the words in person. Each new run makes new words, which do not open an older file.
+
+Scramble Desk can also open TNoodle's own passcode file. That file is not locked, so use the locked file when you can. The file with `ORDERED` in its name works too: it has the same passcodes in another order.
+
+What the phone checks, and what it cannot see, is in [Scramble Desk's guide](https://github.com/scramble-desk/scramble-desk.github.io#how-the-page-checks-what-you-give-it). In any case, open one PDF with its passcode before the competition.
 
 ## Result
 
@@ -81,12 +92,12 @@ The round in the name is the one in the backup zip. Any set can stand in for any
 
 ## If the groups change later
 
-The result and the copied passcodes do not change by themselves.
+The result, the copied passcodes and the locked file do not change by themselves.
 
 - **More groups:** each new group needs one more scramble set. If the zip already has it, run the program again with the same zip. If not, use a backup set, or generate the scrambles again in TNoodle with the new number of sets.
 - **Fewer groups:** nothing to do. The last sets are not used.
 
-After you ran the program again, press **Copy passcodes** again. In Scramble Desk press **⋯**, then **Add passcodes**: it fills in only what is missing, and keeps the sets that were opened.
+After you ran the program again, copy the passcodes or download the locked file again. In Scramble Desk press **⋯**, then **Add passcodes**: it fills in only what is missing, and keeps the sets that were opened.
 
 If you generated the scrambles again, every set is new. Put only the new group's PDF on the scramble computer, or replace all PDFs of the sets that were not opened yet and press **Replace … not opened yet** on the phone. A PDF opens only with the passcode from the same zip.
 
@@ -129,8 +140,10 @@ The program asks for the Competition ID, and for the zip password if there is on
 | The zip password is incorrect | Type the password again. If you are sure that it is right, the zip may be damaged: copy it again from where TNoodle saved it. |
 | The backup zip holds the same scrambles | You chose the same zip twice, or a copy of it. Generate another one in TNoodle. |
 | The password does not open the backup zip | Generate the backup zip again with the same password as the main zip. |
+| The passcode list is damaged, or incomplete (on the phone) | Text was added or left out on the way. Click **Copy passcodes** and paste again, or use the locked file. |
+| The words do not fit this file (on the phone) | The words belong to another file. Each run of the program makes new words, and a file that a phone sends has its own. Use the words that came with this file, or download the locked file again. |
 | No backup sets for: … | The backup zip has nothing for these events. Scramble Desk shows no Backup button for them, until you add backup passcodes for them there. |
-| This is not a passcode list (on the phone) | The phone still has an older version of the page, which cannot read backup sets. Open it once with internet, close it, then open it again. |
+| This is not a passcode list (on the phone) | The first line is missing, or something else was copied: click **Copy passcodes** and paste again. A locked file cannot be pasted: use **Open from a file**. If that does not help, the phone still has an older version of the page, which cannot read backup sets. Open it once with internet, close it, then open it again. |
 
 ## Development
 
@@ -162,4 +175,4 @@ GOOS=windows GOARCH=amd64 go build -o executable/scramble-organizer.exe ./cmd
 | `organizer/` | Reads the schedule and the zip, sorts the PDFs, lists the passcodes |
 | `web/` | Local web server and its page |
 
-The phone page, Scramble Desk, lives in its own repo, [scramble-desk.github.io](https://github.com/scramble-desk/scramble-desk.github.io), and reads the passcode list that this program writes. It can also read TNoodle's own passcode file. If you change the format of the list, update `passcodes.txt` and `passcodes-backup.txt` in the `testdata` folder of both repos (here it is `organizer/testdata/`). A new WCA event goes into `organizer/const.go` here and `wcif.js` there.
+The phone page, Scramble Desk, lives in its own repo, [scramble-desk.github.io](https://github.com/scramble-desk/scramble-desk.github.io), and reads the passcode list and the locked file that this program writes. It can also read TNoodle's own passcode file. If you change the format of the list or of the locked file, update `passcodes.txt`, `passcodes-backup.txt` and `passcodes-locked.txt` in the `testdata` folder of both repos (here it is `organizer/testdata/`). `UPDATE_TESTDATA=1 go test ./organizer` writes a new `passcodes-locked.txt`. A new WCA event goes into `organizer/const.go` here and `wcif.js` there.

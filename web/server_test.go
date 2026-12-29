@@ -238,6 +238,12 @@ func TestHandleOrganizeSuccess(t *testing.T) {
 	if want := "Scramble checklist v1: Test Open 2026\n\n2026-03-01 09:00 | Main Venue | Main Room\n3x3x3 Round 1 Set A: p333a\n"; resp.Passcodes != want {
 		t.Errorf("passcodes = %q, want %q", resp.Passcodes, want)
 	}
+	if resp.LockedFileName != "Test Open 2026 - Locked Passcodes from Organizer.txt" || len(strings.Fields(resp.LockedWords)) != 4 {
+		t.Errorf("locked file name = %q, words = %q", resp.LockedFileName, resp.LockedWords)
+	}
+	if !strings.HasPrefix(resp.LockedFile, `{"scrambleChecklist":1,`) || strings.Contains(resp.LockedFile, "p333a") {
+		t.Errorf("locked file = %q", resp.LockedFile)
+	}
 	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
 		t.Errorf("Cache-Control = %q, want no-store for a reply with passcodes", got)
 	}
