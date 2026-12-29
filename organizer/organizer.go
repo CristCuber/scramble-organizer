@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	wcifURL    = "https://www.worldcubeassociation.org/api/v0/competitions/%s/wcif/public"
+	wcifURL    = "https://www.worldcubeassociation.org/api/v0/competitions/%s/wcif/version/2"
 	dateLayout = "2006-01-02"
 
 	// passcodeHeader starts Result.Passcodes. core.js in the scramble-desk.github.io repo reads this format: change both together.

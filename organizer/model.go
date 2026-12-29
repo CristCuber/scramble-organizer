@@ -18,12 +18,11 @@ type Event struct {
 }
 
 type Round struct {
-	RoundID              string                `json:"id"`
-	Format               string                `json:"format"`
-	TimeLimit            *TimeLimit            `json:"timeLimit"`            // nil when not set
-	Cutoff               *Cutoff               `json:"cutoff"`               // nil when the round has no cutoff
-	AdvancementCondition *AdvancementCondition `json:"advancementCondition"` // nil for final rounds
-	ScrambleSetCount     int                   `json:"scrambleSetCount"`
+	RoundID          string     `json:"id"`
+	Format           string     `json:"format"`
+	TimeLimit        *TimeLimit `json:"timeLimit"` // nil when not set
+	Cutoff           *Cutoff    `json:"cutoff"`    // nil when the round has no cutoff
+	ScrambleSetCount int        `json:"scrambleSetCount"`
 }
 
 type TimeLimit struct {
@@ -33,12 +32,7 @@ type TimeLimit struct {
 
 type Cutoff struct {
 	NumberOfAttempts int `json:"numberOfAttempts"`
-	AttemptResult    int `json:"attemptResult"`
-}
-
-type AdvancementCondition struct {
-	Type  string `json:"type"`
-	Level int    `json:"level"`
+	ResultValue      int `json:"resultValue"`
 }
 
 type Schedule struct {
