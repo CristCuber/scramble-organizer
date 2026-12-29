@@ -35,7 +35,7 @@
 
 Scramble Desk เปิดไฟล์ passcode ของ TNoodle โดยตรงได้ด้วย แต่ไฟล์นั้นไม่ได้ล็อก จึงควรใช้ไฟล์ล็อกถ้าทำได้ ไฟล์ที่มีคำว่า `ORDERED` ในชื่อก็ใช้ได้ เพราะมี passcode ชุดเดียวกัน ต่างกันแค่ลำดับ
 
-มือถือตรวจอะไรให้บ้าง และตรวจอะไรไม่ได้ อ่านได้ใน[คู่มือของ Scramble Desk](https://github.com/scramble-desk/scramble-desk.github.io#how-the-page-checks-what-you-give-it) (ภาษาอังกฤษ) ไม่ว่าใช้วิธีไหน ให้ลองเปิด PDF หนึ่งไฟล์ด้วย passcode ก่อนวันแข่ง
+มือถือตรวจอะไรให้บ้าง และตรวจอะไรไม่ได้ อ่านได้ใน[คู่มือของ Scramble Desk](https://github.com/scramble-desk/scramble-desk.github.io/blob/main/README.th.md#check) ไม่ว่าใช้วิธีไหน ให้ลองเปิด PDF หนึ่งไฟล์ด้วย passcode ก่อนวันแข่ง
 
 <a id="result"></a>
 
