@@ -183,6 +183,8 @@ GOOS=windows GOARCH=amd64 go build -o executable/scramble-organizer.exe ./cmd
 
 `executable/` is not in git.
 
+Before every release, raise the version next to the title in `web/index.html`, and give the commit the same git tag.
+
 | Folder | Contents |
 |---|---|
 | `cmd/` | Entry point and options |

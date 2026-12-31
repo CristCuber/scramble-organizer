@@ -191,6 +191,8 @@ GOOS=windows GOARCH=amd64 go build -o executable/scramble-organizer.exe ./cmd
 
 โฟลเดอร์ `executable/` ไม่ได้อยู่ใน git
 
+ก่อนออกเวอร์ชันใหม่ทุกครั้ง ให้เพิ่มเลขเวอร์ชันข้างชื่อโปรแกรมใน `web/index.html` และติด git tag เลขเดียวกันที่ commit นั้น
+
 | โฟลเดอร์ | เนื้อหา |
 |---|---|
 | `cmd/` | จุดเริ่มต้นของโปรแกรมและตัวเลือกต่าง ๆ |

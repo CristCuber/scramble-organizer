@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +35,10 @@ func TestHandleIndex(t *testing.T) {
 	}
 	if !bytes.Equal(rec.Body.Bytes(), indexHTML) || len(indexHTML) == 0 {
 		t.Error("body is not the embedded index.html")
+	}
+
+	if !regexp.MustCompile(`<h1>Scramble Organizer <span class="version">Version \d+\.\d+</span></h1>`).Match(rec.Body.Bytes()) {
+		t.Error("the page does not show its version next to the title")
 	}
 
 	rec = httptest.NewRecorder()
