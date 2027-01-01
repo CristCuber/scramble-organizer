@@ -189,6 +189,18 @@ GOOS=darwin GOARCH=arm64 go build -o executable/scramble-organizer ./cmd
 GOOS=windows GOARCH=amd64 go build -o executable/scramble-organizer.exe ./cmd
 ```
 
+สร้าง zip เดียวสำหรับแจก มีทั้งโปรแกรม Mac (Apple silicon และ Intel) และ Windows ให้รันบน Mac ที่มี command line tools ของ Xcode และตั้ง `version` ให้ตรงกับเลขใน `web/index.html`:
+
+```bash
+version=1.0 && build=$(mktemp -d) && out="$build/Scramble Organizer $version" && mkdir -p "$out/Mac" "$out/Windows" executable &&
+GOOS=darwin GOARCH=arm64 go build -trimpath -o "$build/arm64" ./cmd &&
+GOOS=darwin GOARCH=amd64 go build -trimpath -o "$build/amd64" ./cmd &&
+GOOS=windows GOARCH=amd64 go build -trimpath -o "$out/Windows/scramble-organizer.exe" ./cmd &&
+lipo -create -output "$out/Mac/scramble-organizer" "$build/arm64" "$build/amd64" &&
+codesign --force --sign - "$out/Mac/scramble-organizer" &&
+(cd "$build" && zip -rX "$OLDPWD/executable/scramble-organizer-$version.zip" "Scramble Organizer $version")
+```
+
 โฟลเดอร์ `executable/` ไม่ได้อยู่ใน git
 
 ก่อนออกเวอร์ชันใหม่ทุกครั้ง ให้เพิ่มเลขเวอร์ชันข้างชื่อโปรแกรมใน `web/index.html` และติด git tag เลขเดียวกันที่ commit นั้น

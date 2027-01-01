@@ -181,6 +181,18 @@ GOOS=darwin GOARCH=arm64 go build -o executable/scramble-organizer ./cmd
 GOOS=windows GOARCH=amd64 go build -o executable/scramble-organizer.exe ./cmd
 ```
 
+Build one zip to share, with the Mac program (Apple silicon and Intel) and the Windows program. Run this on a Mac with Xcode's command line tools, and set `version` to the one in `web/index.html`:
+
+```bash
+version=1.0 && build=$(mktemp -d) && out="$build/Scramble Organizer $version" && mkdir -p "$out/Mac" "$out/Windows" executable &&
+GOOS=darwin GOARCH=arm64 go build -trimpath -o "$build/arm64" ./cmd &&
+GOOS=darwin GOARCH=amd64 go build -trimpath -o "$build/amd64" ./cmd &&
+GOOS=windows GOARCH=amd64 go build -trimpath -o "$out/Windows/scramble-organizer.exe" ./cmd &&
+lipo -create -output "$out/Mac/scramble-organizer" "$build/arm64" "$build/amd64" &&
+codesign --force --sign - "$out/Mac/scramble-organizer" &&
+(cd "$build" && zip -rX "$OLDPWD/executable/scramble-organizer-$version.zip" "Scramble Organizer $version")
+```
+
 `executable/` is not in git.
 
 Before every release, raise the version next to the title in `web/index.html`, and give the commit the same git tag.
