@@ -4,6 +4,8 @@
 
 Sorts the Computer Display PDFs from a TNoodle scramble zip into folders that follow the competition schedule on the WCA website. It keeps the passcodes apart from the PDFs, so they do not stay on the computer that scramblers use.
 
+**[Download the latest version](https://github.com/CristCuber/scramble-organizer/releases/latest)** for Mac and Windows. One zip holds both programs, and the page says how to open yours the first time.
+
 ## Before the competition
 
 - **Do this while you have internet.** The program gets the schedule from the WCA website on every run. Opening the sorted PDFs later needs no internet.
